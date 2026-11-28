@@ -1,0 +1,106 @@
+week start date,equipment name,number owned,time of day,day type,total people,total minutes,number available,closed
+2026-11-16,Treadmill,10,Early morning,Monday,50,1000,10,False
+2026-11-16,Treadmill,10,Early morning,Tuesday,54,1080,10,False
+2026-11-16,Treadmill,10,Early morning,Wednesday,58,1160,10,False
+2026-11-16,Treadmill,10,Early morning,Thursday,50,1000,10,False
+2026-11-16,Treadmill,10,Early morning,Friday,54,1080,10,False
+2026-11-16,Treadmill,10,Early morning,Saturday,55,1100,10,False
+2026-11-16,Treadmill,10,Early morning,Sunday,47,940,10,False
+2026-11-16,Treadmill,10,Morning,Monday,58,1160,10,False
+2026-11-16,Treadmill,10,Morning,Tuesday,62,1240,10,False
+2026-11-16,Treadmill,10,Morning,Wednesday,66,1320,10,False
+2026-11-16,Treadmill,10,Morning,Thursday,58,1160,10,False
+2026-11-16,Treadmill,10,Morning,Friday,62,1240,10,False
+2026-11-16,Treadmill,10,Morning,Saturday,63,1260,10,False
+2026-11-16,Treadmill,10,Morning,Sunday,55,1100,10,False
+2026-11-16,Treadmill,10,Mid-day,Monday,45,900,10,False
+2026-11-16,Treadmill,10,Mid-day,Tuesday,49,980,10,False
+2026-11-16,Treadmill,10,Mid-day,Wednesday,53,1060,10,False
+2026-11-16,Treadmill,10,Mid-day,Thursday,45,900,10,False
+2026-11-16,Treadmill,10,Mid-day,Friday,49,980,10,False
+2026-11-16,Treadmill,10,Mid-day,Saturday,50,1000,10,False
+2026-11-16,Treadmill,10,Mid-day,Sunday,42,840,10,False
+2026-11-16,Treadmill,10,Evening,Monday,65,1300,10,False
+2026-11-16,Treadmill,10,Evening,Tuesday,69,1380,10,False
+2026-11-16,Treadmill,10,Evening,Wednesday,73,1460,10,False
+2026-11-16,Treadmill,10,Evening,Thursday,65,1300,10,False
+2026-11-16,Treadmill,10,Evening,Friday,69,1380,10,False
+2026-11-16,Treadmill,10,Evening,Saturday,70,1400,10,False
+2026-11-16,Treadmill,10,Evening,Sunday,62,1240,10,False
+2026-11-16,Treadmill,10,Late-night,Monday,35,700,10,False
+2026-11-16,Treadmill,10,Late-night,Tuesday,39,780,10,False
+2026-11-16,Treadmill,10,Late-night,Wednesday,43,860,10,False
+2026-11-16,Treadmill,10,Late-night,Thursday,35,700,10,False
+2026-11-16,Treadmill,10,Late-night,Friday,39,780,10,False
+2026-11-16,Treadmill,10,Late-night,Saturday,40,800,10,False
+2026-11-16,Treadmill,10,Late-night,Sunday,32,640,10,False
+2026-11-16,Squat Rack,2,Early morning,Monday,30,900,2,False
+2026-11-16,Squat Rack,2,Early morning,Tuesday,34,1020,2,False
+2026-11-16,Squat Rack,2,Early morning,Wednesday,38,1140,2,False
+2026-11-16,Squat Rack,2,Early morning,Thursday,30,900,2,False
+2026-11-16,Squat Rack,2,Early morning,Friday,34,1020,2,False
+2026-11-16,Squat Rack,2,Early morning,Saturday,35,1050,2,False
+2026-11-16,Squat Rack,2,Early morning,Sunday,27,810,2,False
+2026-11-16,Squat Rack,2,Morning,Monday,38,1140,2,False
+2026-11-16,Squat Rack,2,Morning,Tuesday,42,1260,2,False
+2026-11-16,Squat Rack,2,Morning,Wednesday,46,1380,2,False
+2026-11-16,Squat Rack,2,Morning,Thursday,38,1140,2,False
+2026-11-16,Squat Rack,2,Morning,Friday,42,1260,2,False
+2026-11-16,Squat Rack,2,Morning,Saturday,43,1290,2,False
+2026-11-16,Squat Rack,2,Morning,Sunday,35,1050,2,False
+2026-11-16,Squat Rack,2,Mid-day,Monday,25,750,2,False
+2026-11-16,Squat Rack,2,Mid-day,Tuesday,29,870,2,False
+2026-11-16,Squat Rack,2,Mid-day,Wednesday,33,990,2,False
+2026-11-16,Squat Rack,2,Mid-day,Thursday,25,750,2,False
+2026-11-16,Squat Rack,2,Mid-day,Friday,29,870,2,False
+2026-11-16,Squat Rack,2,Mid-day,Saturday,30,900,2,False
+2026-11-16,Squat Rack,2,Mid-day,Sunday,22,660,2,False
+2026-11-16,Squat Rack,2,Evening,Monday,45,1350,2,False
+2026-11-16,Squat Rack,2,Evening,Tuesday,49,1470,2,False
+2026-11-16,Squat Rack,2,Evening,Wednesday,53,1590,2,False
+2026-11-16,Squat Rack,2,Evening,Thursday,45,1350,2,False
+2026-11-16,Squat Rack,2,Evening,Friday,49,1470,2,False
+2026-11-16,Squat Rack,2,Evening,Saturday,50,1500,2,False
+2026-11-16,Squat Rack,2,Evening,Sunday,42,1260,2,False
+2026-11-16,Squat Rack,2,Late-night,Monday,15,450,2,False
+2026-11-16,Squat Rack,2,Late-night,Tuesday,19,570,2,False
+2026-11-16,Squat Rack,2,Late-night,Wednesday,23,690,2,False
+2026-11-16,Squat Rack,2,Late-night,Thursday,15,450,2,False
+2026-11-16,Squat Rack,2,Late-night,Friday,19,570,2,False
+2026-11-16,Squat Rack,2,Late-night,Saturday,20,600,2,False
+2026-11-16,Squat Rack,2,Late-night,Sunday,12,360,2,False
+2026-11-16,Bench,4,Early morning,Monday,40,600,4,False
+2026-11-16,Bench,4,Early morning,Tuesday,44,660,4,False
+2026-11-16,Bench,4,Early morning,Wednesday,48,720,4,False
+2026-11-16,Bench,4,Early morning,Thursday,40,600,4,False
+2026-11-16,Bench,4,Early morning,Friday,44,660,4,False
+2026-11-16,Bench,4,Early morning,Saturday,45,675,4,False
+2026-11-16,Bench,4,Early morning,Sunday,37,555,4,False
+2026-11-16,Bench,4,Morning,Monday,48,720,4,False
+2026-11-16,Bench,4,Morning,Tuesday,52,780,4,False
+2026-11-16,Bench,4,Morning,Wednesday,56,840,4,False
+2026-11-16,Bench,4,Morning,Thursday,48,720,4,False
+2026-11-16,Bench,4,Morning,Friday,52,780,4,False
+2026-11-16,Bench,4,Morning,Saturday,53,795,4,False
+2026-11-16,Bench,4,Morning,Sunday,45,675,4,False
+2026-11-16,Bench,4,Mid-day,Monday,35,525,4,False
+2026-11-16,Bench,4,Mid-day,Tuesday,39,585,4,False
+2026-11-16,Bench,4,Mid-day,Wednesday,43,645,4,False
+2026-11-16,Bench,4,Mid-day,Thursday,35,525,4,False
+2026-11-16,Bench,4,Mid-day,Friday,39,585,4,False
+2026-11-16,Bench,4,Mid-day,Saturday,40,600,4,False
+2026-11-16,Bench,4,Mid-day,Sunday,32,480,4,False
+2026-11-16,Bench,4,Evening,Monday,55,825,4,False
+2026-11-16,Bench,4,Evening,Tuesday,59,885,4,False
+2026-11-16,Bench,4,Evening,Wednesday,63,945,4,False
+2026-11-16,Bench,4,Evening,Thursday,55,825,4,False
+2026-11-16,Bench,4,Evening,Friday,59,885,4,False
+2026-11-16,Bench,4,Evening,Saturday,60,900,4,False
+2026-11-16,Bench,4,Evening,Sunday,52,780,4,False
+2026-11-16,Bench,4,Late-night,Monday,25,375,4,False
+2026-11-16,Bench,4,Late-night,Tuesday,29,435,4,False
+2026-11-16,Bench,4,Late-night,Wednesday,33,495,4,False
+2026-11-16,Bench,4,Late-night,Thursday,25,375,4,False
+2026-11-16,Bench,4,Late-night,Friday,29,435,4,False
+2026-11-16,Bench,4,Late-night,Saturday,30,450,4,False
+2026-11-16,Bench,4,Late-night,Sunday,22,330,4,False

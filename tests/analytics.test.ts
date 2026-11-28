@@ -20,7 +20,7 @@ function row(
     numberOwned,
     timeOfDay,
     dayType,
-    dayCategory: ["Friday", "Saturday", "Sunday"].includes(dayType) ? "weekend" : "weekday",
+    dayCategory: ["Saturday", "Sunday"].includes(dayType) ? "weekend" : "weekday",
     totalPeople,
     totalMinutes,
   };
@@ -71,7 +71,7 @@ describe("congestion scores and recommendations", () => {
     expect(results.find((result) => result.equipmentName === "Squat Rack")).toMatchObject({
       points: 30,
       extraMachines: 3,
-      recommendation: "Add capacity for Squat Rack during Early morning.",
+      recommendation: "Review whether additional capacity or equipment availability needs adjustment for Squat Rack during Early morning.",
     });
     expect(results.find((result) => result.equipmentName === "Bench")?.extraMachines).toBe(1);
     expect(results.find((result) => result.equipmentName === "Leg Press")?.extraMachines).toBe(2);
@@ -79,7 +79,7 @@ describe("congestion scores and recommendations", () => {
       .toEqual(["Squat Rack", "Treadmill"]);
   });
 
-  it("averages each day group, then combines weekdays and weekends in a 4:3 ratio", () => {
+  it("averages each day group, then combines five weekdays and two weekend days", () => {
     const dailyRows = [
       ...["Monday", "Tuesday", "Wednesday", "Thursday"].map((day) =>
         row("Treadmill", day, "Early morning", 90, 1800, 10),
@@ -90,7 +90,7 @@ describe("congestion scores and recommendations", () => {
     ];
     const result = calculateResults(dailyRows, base)[0];
 
-    expect(result.peoplePerHour).toBeCloseTo((90 * 4 + 60 * 3) / 7 / 3);
+    expect(result.peoplePerHour).toBeCloseTo((84 * 5 + 60 * 2) / 7 / 3);
     expect(result.minutesPerPerson).toBe(20);
     expect(result.points).toBeCloseTo(10.285714);
   });
@@ -98,6 +98,7 @@ describe("congestion scores and recommendations", () => {
   it("shows weekday and weekend results separately when requested", () => {
     const results = calculateResults([
       row("Treadmill", "Monday", "Early morning", 90, 1800, 10),
+      row("Treadmill", "Friday", "Early morning", 90, 1800, 10),
       row("Treadmill", "Saturday", "Early morning", 60, 1200, 10),
     ], { ...base, weekendView: "separate" });
 
@@ -135,10 +136,104 @@ describe("congestion scores and recommendations", () => {
     expect(results[0].extraMachines).toBeNull();
   });
 
+  it("ignores future-dated stored rows even if they bypass upload validation", () => {
+    const results = calculateResults([
+      row("Bike", "Monday", "Early morning", 20, 160, 1, "2026-11-16"),
+      row("Bike", "Monday", "Early morning", 120, 960, 1, "2026-12-07"),
+    ], { ...base, weekCount: 4, today: "2026-11-28" });
+    expect(results).toHaveLength(1);
+    expect(results[0].weeksIncludedDates).toEqual(["2026-11-16"]);
+    expect(results[0].peoplePerHour).toBeCloseTo(20 / 3);
+  });
+
   it("marks data older than two weeks as stale", () => {
     const result = calculateResults([
       row("Treadmill", "Monday", "Early morning", 90, 1800, 10, "2026-11-02"),
     ], { ...base, today: "2026-11-18" });
     expect(result[0].isStale).toBe(true);
   });
+
+  it("does not treat uploads outside the selected calendar window as consecutive weeks", () => {
+    const results = calculateResults([
+      row("Treadmill", "Monday", "Early morning", 60, 1200, 10, "2026-10-05"),
+      row("Treadmill", "Monday", "Early morning", 100, 2000, 8, "2026-11-16"),
+    ], { ...base, weekCount: 4 });
+    expect(results).toHaveLength(1);
+    expect(results[0].weeksIncluded).toBe(1);
+    expect(results[0].weeksIncludedDates).toEqual(["2026-11-16"]);
+    expect(results[0].peoplePerHour).toBeCloseTo(100 / 3);
+    expect(results[0].numberOwned).toBe(8);
+  });
+
+  it("marks an older machine stale independently of another machine's recent upload", () => {
+    const results = calculateResults([
+      row("Rack", "Monday", "Early morning", 20, 160, 1, "2026-10-26"),
+      row("Bike", "Monday", "Early morning", 20, 80, 1, "2026-11-16"),
+    ], { ...base, weekCount: 4, today: "2026-11-28" });
+    expect(results.find((item) => item.equipmentName === "Rack")?.isStale).toBe(true);
+    expect(results.find((item) => item.equipmentName === "Bike")?.isStale).toBe(false);
+    expect(results.find((item) => item.equipmentName === "Rack")?.weeksIncludedDates).toEqual(["2026-10-26"]);
+  });
+
+  it("uses the latest observed inventory while averaging demand", () => {
+    const result = calculateResults([
+      row("Treadmill", "Monday", "Early morning", 90, 1800, 12, "2026-11-09"),
+      row("Treadmill", "Monday", "Early morning", 110, 2200, 8, "2026-11-16"),
+    ], { ...base, weekCount: 2 })[0];
+    expect(result.peoplePerHour).toBeCloseTo(100 / 3);
+    expect(result.numberOwned).toBe(8);
+  });
+
+  it("groups common plural aliases into one equipment type", () => {
+    const results = calculateResults([
+      row("Treadmill", "Monday", "Early morning", 20, 120, 2),
+      row("Treadmills", "Tuesday", "Early morning", 20, 120, 2),
+    ], base);
+    expect(results).toHaveLength(1);
+    expect(results[0].equipmentName).toBe("Treadmill");
+  });
+
+  it("normalizes an older Friday record even if it was saved as weekend", () => {
+    const legacyFriday = {
+      ...row("Treadmill", "Friday", "Early morning", 90, 1800, 10),
+      dayCategory: "weekend" as const,
+    };
+    const results = calculateResults([legacyFriday], { ...base, weekendView: "separate" });
+    expect(results).toHaveLength(1);
+    expect(results[0].dayCategory).toBe("weekday");
+  });
+
+  it("excludes explicitly closed periods from the utilization average", () => {
+    const results = calculateResults([
+      row("Bike", "Monday", "Early morning", 90, 1800, 10),
+      { ...row("Bike", "Tuesday", "Early morning", 0, 0, 10), closed: true },
+    ], base);
+    expect(results).toHaveLength(1);
+    expect(results[0].peoplePerHour).toBe(30);
+    expect(results[0].minutesPerPerson).toBe(20);
+    expect(results[0].points).toBe(12);
+  });
+
+  it("uses the latest daily operational count, not an average of broken equipment", () => {
+    const results = calculateResults([
+      { ...row("Cable Machine", "Monday", "Morning", 20, 200, 2), numberAvailable: 1 },
+      { ...row("Cable Machine", "Tuesday", "Morning", 20, 200, 2), numberAvailable: 2 },
+    ], base);
+    expect(results[0].numberOwned).toBe(2);
+    expect(results[0].numberAvailable).toBe(2);
+    expect(results[0].points).toBeCloseTo(6.666667);
+    expect(results[0].status).toBe("Not backed up");
+  });
+
+  it("does not score or recommend capacity when no units are available", () => {
+    const results = calculateResults([
+      { ...row("Bench", "Monday", "Morning", 20, 200, 2), numberAvailable: 2 },
+      { ...row("Bench", "Tuesday", "Morning", 0, 0, 2), numberAvailable: 0 },
+    ], base);
+    expect(results[0].status).toBe("Unavailable");
+    expect(results[0].points).toBe(0);
+    expect(results[0].rank).toBeNull();
+    expect(results[0].recommendation).toBeNull();
+  });
+
 });

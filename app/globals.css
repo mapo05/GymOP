@@ -149,6 +149,8 @@ th { color: #45554b; font-size: 13px; }
 .status-label { display: inline-block; border-radius: 100px; padding: 5px 9px; font-size: 13px; font-weight: 700; }
 .status-label.is-backed { background: #fde9e8; color: #8d2924; }
 .status-label.is-clear { background: #e5f4eb; color: #15552f; }
+.status-label.is-unavailable { background: #e9edf0; color: #46545e; }
+.stale-badge { display: inline-block; margin-left: 6px; border-radius: 6px; padding: 2px 5px; background: #fff0c2; color: #604400; font-size: 11px; font-weight: 700; }
 
 .limit-list { display: grid; gap: 10px; margin-top: 16px; }
 .limit-row { display: grid; grid-template-columns: minmax(100px, 1fr) 110px auto; align-items: center; gap: 10px; }
@@ -180,6 +182,7 @@ th { color: #45554b; font-size: 13px; }
 }
 .marker-backed { background: #ad2d29; }
 .marker-clear { background: #207343; }
+.marker-unavailable { background: #596873; }
 .machine-status { border: 1px solid #e1e9e3; border-radius: 8px; padding: 14px; }
 .machine-status h3 { margin: 0 0 12px; }
 .machine-status-row { display: grid; grid-template-columns: 12px 1fr; gap: 5px 8px; align-items: center; padding: 10px 0; border-top: 1px solid #edf1ee; }

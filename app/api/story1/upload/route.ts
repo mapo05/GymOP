@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { parseUploadedData, type GymUpload } from "@/lib/story1";
+import { parseUploadedData, type GymUpload, type ParsedUpload } from "@/lib/story1";
 import { uploadLimitReached } from "@/lib/upload-limit";
 import {
   findWeek,
@@ -13,7 +13,7 @@ import {
 export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
-  let upload: GymUpload & { rowsSaved: number };
+  let upload: ParsedUpload;
   let normalizedGym = "";
   let displayGymName = "";
   let replace = false;
@@ -86,15 +86,19 @@ export async function POST(request: NextRequest) {
     await saveGymSettings(normalizedGym, settings);
   } catch (error) {
     console.error("The upload was saved, but its activity record could not be saved.", error);
-    return NextResponse.json(
-      { error: "Your spreadsheet data was saved, but its activity record could not be updated. Please refresh the page." },
-      { status: 500 },
-    );
+    return NextResponse.json({
+      message: `Saved ${upload.rowsSaved} rows for the week starting ${upload.weekStartDate}.`,
+      warning: "The spreadsheet was saved, but the activity log could not be updated.",
+      rowsSaved: upload.rowsSaved,
+      weekStartDate: upload.weekStartDate,
+      warnings: upload.warnings,
+    });
   }
 
   return NextResponse.json({
     message: `Saved ${upload.rowsSaved} row${upload.rowsSaved === 1 ? "" : "s"} for ${displayGymName}.`,
     rowsSaved: upload.rowsSaved,
     weekStartDate: upload.weekStartDate,
+    warnings: upload.warnings,
   });
 }

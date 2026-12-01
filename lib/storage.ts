@@ -32,10 +32,12 @@ function safeGymName(name: string) {
 function useSupabaseStorage() {
   const hasUrl = Boolean(process.env.SUPABASE_URL);
   const hasKey = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
-  if (hasUrl !== hasKey) {
-    throw new Error("Set both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to use Supabase storage.");
+  if (!hasUrl || !hasKey) {
+    throw new Error(
+      "Supabase storage is required. Set both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the server environment.",
+    );
   }
-  return hasUrl && hasKey;
+  return true;
 }
 
 function useBlobStorage() {

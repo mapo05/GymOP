@@ -121,7 +121,7 @@ Sign in as Gym A's manager and upload this one weekday week. Hours: early mornin
 | SEC-16 | `test_file_size_and_row_limits_enforced` | 5 MB / 5,000 rows / 10 MB limits |
 | SEC-17 | `test_formula_and_macro_cells_are_rejected` | `=`, `+`, `-`, `@` starting cells are rejected; plain negative numbers are rejected under REQ-05 |
 | SEC-18 | `test_personal_data_column_rejects_whole_file` | A "Member Name" column rejects the file and explains why |
-| SEC-19 | `test_floor_plan_resaved_and_hidden_data_removed` | Hidden location and camera data are gone from the stored file |
+| SEC-19 | `test_floor_plan_resaved_and_hidden_data_removed` | Hidden location and camera metadata are gone from the stored floor-plan image (image privacy metadata; not video/camera processing) |
 | SEC-19 | `test_svg_and_other_image_types_refused` | SVG is refused |
 | SEC-20 | `test_file_name_cannot_choose_where_file_is_saved` | A name like `../../x.png` is stored safely |
 | SEC-21 | `test_script_and_database_text_in_names_is_inert` | A name containing script or database text shows as plain text; the data is intact |
@@ -144,3 +144,23 @@ Sign in as Gym A's manager and upload this one weekday week. Hours: early mornin
 | T3 | The five time bands are tested with the stated hours only; times like 9:00 vs 9:01 are not tested separately (A7). |
 | T4 | Performance targets (how fast pages load) are not set, so no speed tests are included. Tell me if you want some. |
 | T5 | Browser and phone-size testing is limited to one current desktop browser until you say otherwise. |
+
+
+## GymOP prototype regression checks (current implementation)
+
+- [ ] Week-start date is a Monday and is not future-dated.
+- [ ] Positive people with zero total minutes is rejected (unless the row is explicitly closed, in which case usage fields must be zero).
+- [ ] A closed observation is excluded from utilization averages, not counted as zero demand.
+- [ ] `number available` may vary during the week, must not exceed owned, and is used for capacity scoring; 0 available yields an Unavailable result without a purchase recommendation.
+- [ ] Common equipment plurals are normalized (for example Treadmill/Treadmills); unsupported synonyms are not silently guessed.
+- [ ] Friday is a weekday; Saturday and Sunday are weekend days. Combined view uses a 5:2 daily-average weighting.
+- [ ] Missing day/time observations are reported and are not silently treated as zero.
+- [ ] Equipment name whitespace/case and listed plural aliases are normalized into one equipment type.
+- [ ] Selecting 4 or 12 weeks uses a calendar window relative to the latest upload; older uploads outside that window are excluded.
+- [ ] Missing expected weekly uploads are displayed as gaps.
+- [ ] Each score displays the exact reporting-week dates included, not only a week count.
+- [ ] Scoring averages demand over selected weeks but uses latest observed owned and available counts for the result.
+- [ ] Recommendation copy identifies results as utilization-based estimates, not measured waiting times or purchase directives.
+- [ ] Stale status is shown for each equipment/time result independently, not hidden by a newer upload for a different machine.
+- [ ] If an upload is saved but its activity log cannot be saved, the response reports successful data save plus a warning (not a false upload failure).
+- [ ] Repeat the upload, retrieval, replacement, settings, floor-plan, and placement persistence checks against the configured Supabase project.

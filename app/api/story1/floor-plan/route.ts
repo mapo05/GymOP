@@ -76,8 +76,16 @@ export async function POST(request: NextRequest) {
     settings.hasFloorPlan = true;
     settings.events.unshift({ at: new Date().toISOString(), type: "upload", message: "Uploaded a floor plan." });
     settings.events = settings.events.slice(0, 200);
-    await saveGymSettings(gym, settings);
-    return NextResponse.json({ message: "Your floor plan was saved." });
+    try {
+      await saveGymSettings(gym, settings);
+      return NextResponse.json({ message: "Your floor plan was saved." });
+    } catch (settingsError) {
+      console.error("The floor-plan image was saved, but its settings record could not be updated.", settingsError);
+      return NextResponse.json({
+        message: "The floor-plan image was saved.",
+        warning: "The image was saved, but the floor-plan status/activity record could not be updated. Refresh to verify it appears.",
+      });
+    }
   } catch (error) {
     console.error("Could not save the floor plan.", error);
     return NextResponse.json(

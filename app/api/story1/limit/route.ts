@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { normalizeEquipmentName } from "@/lib/story1";
 import { getGymSettings, normalizeGymName, saveGymSettings } from "@/lib/storage";
 
 export const runtime = "nodejs";
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
   try {
     const gym = normalizeGymName(gymName);
     const settings = await getGymSettings(gym);
-    settings.limits[equipmentName.toLowerCase()] = limit;
+    settings.limits[normalizeEquipmentName(equipmentName).toLowerCase()] = limit;
     settings.events.unshift({
       at: new Date().toISOString(),
       type: "limit",

@@ -12,6 +12,8 @@ export const REQUIRED_COLUMNS = [
   "total minutes",
 ] as const;
 
+export const OPTIONAL_COLUMNS = ["number available", "closed"] as const;
+
 export const TIME_NAMES = [
   "Early morning",
   "Morning",
@@ -24,11 +26,13 @@ export type UploadRow = {
   weekStartDate: string;
   equipmentName: string;
   numberOwned: number;
+  numberAvailable?: number;
   timeOfDay: string;
   dayType: string;
   dayCategory: "weekday" | "weekend";
   totalPeople: number;
   totalMinutes: number;
+  closed?: boolean;
 };
 
 export type GymUpload = {
@@ -36,15 +40,40 @@ export type GymUpload = {
   weekStartDate: string;
   rows: UploadRow[];
   uploadedAt: string;
+  warnings?: string[];
 };
 
-type ValidationResult = {
+export type ParsedUpload = GymUpload & { rowsSaved: number; warnings: string[] };
+
+export type ValidationResult = {
   rows: UploadRow[];
   errors: string[];
+  warnings: string[];
 };
 
 function normalizeHeader(value: unknown) {
   return String(value ?? "").trim().toLowerCase();
+}
+
+export function normalizeEquipmentName(value: unknown) {
+  const cleaned = String(value ?? "").trim().replace(/\s+/g, " ");
+  const aliases: Record<string, string> = {
+    treadmill: "Treadmill",
+    treadmills: "Treadmill",
+    bike: "Bike",
+    bikes: "Bike",
+    bench: "Bench",
+    benches: "Bench",
+    "squat rack": "Squat Rack",
+    "squat racks": "Squat Rack",
+    "cable machine": "Cable Machine",
+    "cable machines": "Cable Machine",
+    "rowing machine": "Rowing Machine",
+    "rowing machines": "Rowing Machine",
+    "leg press": "Leg Press",
+    "leg presses": "Leg Press",
+  };
+  return aliases[cleaned.toLowerCase()] ?? cleaned;
 }
 
 function normalizeDay(value: unknown) {
@@ -54,9 +83,19 @@ function normalizeDay(value: unknown) {
 
 export function weekendCategory(day: string): "weekday" | "weekend" {
   const normalized = normalizeDay(day);
-  return ["Friday", "Saturday", "Sunday"].includes(normalized)
+  return ["Saturday", "Sunday"].includes(normalized)
     ? "weekend"
     : "weekday";
+}
+
+function optionalBoolean(value: unknown): boolean | null {
+  if (value === undefined || value === null || String(value).trim() === "") return false;
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value === 1 ? true : value === 0 ? false : null;
+  const normalized = String(value).trim().toLowerCase();
+  if (["true", "yes", "1"].includes(normalized)) return true;
+  if (["false", "no", "0"].includes(normalized)) return false;
+  return null;
 }
 
 function isWholeNumber(value: unknown) {
@@ -75,6 +114,10 @@ function formulaText(value: unknown) {
 function canonicalTime(value: unknown) {
   const text = String(value ?? "").trim().toLowerCase();
   return TIME_NAMES.find((name) => name.toLowerCase() === text);
+}
+
+function timeBandMinutes(time: string) {
+  return time === "Mid-day" ? 240 : 180;
 }
 
 function validDate(value: unknown) {
@@ -99,10 +142,14 @@ function weekDateText(value: unknown) {
   return String(value ?? "").trim();
 }
 
-export function validateRawRows(rawRows: Record<string, unknown>[]): ValidationResult {
+export function validateRawRows(
+  rawRows: Record<string, unknown>[],
+  today = new Date().toISOString().slice(0, 10),
+): ValidationResult {
   const errors: string[] = [];
+  const warnings: string[] = [];
   if (rawRows.length === 0) {
-    return { rows: [], errors: ["The file is empty. Add at least one data row and try again."] };
+    return { rows: [], errors: ["The file is empty. Add at least one data row and try again."], warnings };
   }
 
   const headers = new Set(Object.keys(rawRows[0]).map(normalizeHeader));
@@ -113,7 +160,9 @@ export function validateRawRows(rawRows: Record<string, unknown>[]): ValidationR
 
   const extras = [...headers].filter(
     (header) =>
-      header && !REQUIRED_COLUMNS.includes(header as (typeof REQUIRED_COLUMNS)[number]),
+      header &&
+      !REQUIRED_COLUMNS.includes(header as (typeof REQUIRED_COLUMNS)[number]) &&
+      !OPTIONAL_COLUMNS.includes(header as (typeof OPTIONAL_COLUMNS)[number]),
   );
   const personalColumns = extras.filter((header) =>
     /\b(member|email|phone|address|birth|personal|check.?in|customer)\b/.test(header),
@@ -130,6 +179,8 @@ export function validateRawRows(rawRows: Record<string, unknown>[]): ValidationR
 
   const seenDays = new Set<string>();
   const ownedByEquipment = new Map<string, number>();
+  const equipmentLabels = new Map<string, Set<string>>();
+  const combinationsByEquipment = new Map<string, Set<string>>();
   for (let index = 0; index < rawRows.length; index += 1) {
     const row = rawRows[index];
     for (const [column, value] of Object.entries(row)) {
@@ -145,7 +196,7 @@ export function validateRawRows(rawRows: Record<string, unknown>[]): ValidationR
     }
   }
 
-  if (errors.length > 0) return { rows: [], errors };
+  if (errors.length > 0) return { rows: [], errors, warnings };
 
   const normalizedRows: UploadRow[] = [];
   rawRows.forEach((row, index) => {
@@ -156,22 +207,31 @@ export function validateRawRows(rawRows: Record<string, unknown>[]): ValidationR
     };
 
     const week = get("week start date");
-    const equipment = get("equipment name");
+    const equipment = normalizeEquipmentName(get("equipment name"));
     const owned = get("number owned");
+    const closed = optionalBoolean(get("closed"));
+    const availableRaw = get("number available");
+    const available = availableRaw === undefined || String(availableRaw).trim() === ""
+      ? closed === true ? 0 : owned
+      : availableRaw;
     const time = canonicalTime(get("time of day"));
     const day = normalizeDay(get("day type"));
     const people = get("total people");
     const minutes = get("total minutes");
 
     if (String(equipment ?? "").trim() && time && day) {
-      const dailyKey = `${String(equipment).trim().toLowerCase()}|${time.toLowerCase()}|${day.toLowerCase()}`;
+      const equipmentKey = normalizeEquipmentName(equipment).toLowerCase();
+      const dailyKey = `${equipmentKey}|${time.toLowerCase()}|${day.toLowerCase()}`;
+      const combinations = combinationsByEquipment.get(equipmentKey) ?? new Set<string>();
+      combinations.add(`${time.toLowerCase()}|${day.toLowerCase()}`);
+      combinationsByEquipment.set(equipmentKey, combinations);
       if (seenDays.has(dailyKey)) {
         errors.push(`row ${rowNumber}, equipment name: this machine already has a row for ${time} on ${day}. Keep one row per machine, time, and day.`);
       }
       seenDays.add(dailyKey);
     }
     if (String(equipment ?? "").trim() && isWholeNumber(owned)) {
-      const key = String(equipment).trim().toLowerCase();
+      const key = normalizeEquipmentName(equipment).toLowerCase();
       const previousOwned = ownedByEquipment.get(key);
       if (previousOwned !== undefined && previousOwned !== Number(owned)) {
         errors.push(`row ${rowNumber}, number owned: use the same machine count for ${equipment} throughout the week.`);
@@ -179,12 +239,29 @@ export function validateRawRows(rawRows: Record<string, unknown>[]): ValidationR
       ownedByEquipment.set(key, Number(owned));
     }
 
-    if (!validDate(week)) errors.push(`row ${rowNumber}, week start date: use a date in YYYY-MM-DD format.`);
+    if (!validDate(week)) {
+      errors.push(`row ${rowNumber}, week start date: use a date in YYYY-MM-DD format.`);
+    } else {
+      const dateText = weekDateText(week);
+      const date = new Date(`${dateText}T00:00:00Z`);
+      if (date.getUTCDay() !== 1) {
+        errors.push(`row ${rowNumber}, week start date: use the Monday that begins the reporting week.`);
+      }
+      if (dateText > today) {
+        errors.push(`row ${rowNumber}, week start date: future reporting weeks are not accepted.`);
+      }
+    }
     if (String(equipment ?? "").trim() === "") {
       errors.push(`row ${rowNumber}, equipment name: enter an equipment name.`);
     }
     if (!isWholeNumber(owned) || Number(owned) < 1) {
       errors.push(`row ${rowNumber}, number owned: enter a whole number of 1 or more.`);
+    }
+    if (!isWholeNumber(available) || Number(available) < 0 || (isWholeNumber(owned) && Number(available) > Number(owned))) {
+      errors.push(`row ${rowNumber}, number available: enter a whole number from 0 through number owned.`);
+    }
+    if (closed === null) {
+      errors.push(`row ${rowNumber}, closed: use true/false, yes/no, or 1/0.`);
     }
     if (!time) {
       errors.push(`row ${rowNumber}, time of day: use ${TIME_NAMES.join(", ")}.`);
@@ -201,6 +278,33 @@ export function validateRawRows(rawRows: Record<string, unknown>[]): ValidationR
     if (isWholeNumber(people) && Number(people) === 0 && isWholeNumber(minutes) && Number(minutes) > 0) {
       errors.push(`row ${rowNumber}, total people: enter more than 0 when total minutes is above 0.`);
     }
+    if (isWholeNumber(people) && Number(people) > 0 && isWholeNumber(minutes) && Number(minutes) === 0 && closed !== true) {
+      errors.push(`row ${rowNumber}, total minutes: people are recorded, but total minutes are 0. Add a valid duration or correct the people count.`);
+    }
+    if (closed === true && ((isWholeNumber(people) && Number(people) !== 0) || (isWholeNumber(minutes) && Number(minutes) !== 0))) {
+      errors.push(`row ${rowNumber}, closed: closed observations must have 0 people and 0 total minutes.`);
+    }
+    if (closed === true && isWholeNumber(available) && Number(available) !== 0) {
+      errors.push(`row ${rowNumber}, number available: a closed observation must have 0 units available.`);
+    }
+    if (isWholeNumber(available) && Number(available) === 0 && closed !== true && isWholeNumber(people) && Number(people) > 0) {
+      errors.push(`row ${rowNumber}, number available: people cannot use equipment when 0 units are available.`);
+    }
+    if (isWholeNumber(available) && Number(available) === 0 && closed !== true) {
+      warnings.push(`row ${rowNumber}: 0 units were available. This observation will not be used to score demand; review repair/maintenance status.`);
+    }
+    if (time && isWholeNumber(people) && Number(people) > 0 && isWholeNumber(minutes) && Number(minutes) > 0) {
+      const averageMinutesPerPerson = Number(minutes) / Number(people);
+      if (averageMinutesPerPerson > timeBandMinutes(time)) {
+        warnings.push(`row ${rowNumber}: average usage is ${averageMinutesPerPerson.toFixed(1)} minutes/person, exceeding the ${timeBandMinutes(time)}-minute time band. Confirm the units and totals.`);
+      }
+    }
+    if (equipment) {
+      const equipmentKey = equipment.toLowerCase();
+      const labels = equipmentLabels.get(equipmentKey) ?? new Set<string>();
+      labels.add(equipment);
+      equipmentLabels.set(equipmentKey, labels);
+    }
 
     if (
       validDate(week) &&
@@ -208,6 +312,10 @@ export function validateRawRows(rawRows: Record<string, unknown>[]): ValidationR
       !formulaText(equipment) &&
       isWholeNumber(owned) &&
       Number(owned) >= 1 &&
+      isWholeNumber(available) &&
+      Number(available) >= 0 &&
+      Number(available) <= Number(owned) &&
+      closed !== null &&
       time &&
       ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].includes(day) &&
       isWholeNumber(people) &&
@@ -218,18 +326,36 @@ export function validateRawRows(rawRows: Record<string, unknown>[]): ValidationR
     ) {
       normalizedRows.push({
         weekStartDate: weekDateText(week),
-        equipmentName: String(equipment).trim(),
+        equipmentName: normalizeEquipmentName(equipment),
         numberOwned: Number(owned),
+        numberAvailable: Number(available),
         timeOfDay: time,
         dayType: day,
         dayCategory: weekendCategory(day),
         totalPeople: Number(people),
         totalMinutes: Number(minutes),
+        closed,
       });
     }
   });
 
-  return { rows: errors.length ? [] : normalizedRows, errors };
+  for (const [equipmentKey, combinations] of combinationsByEquipment) {
+    const missingCount = TIME_NAMES.length * 7 - combinations.size;
+    if (missingCount > 0) {
+      const displayName = [...(equipmentLabels.get(equipmentKey) ?? [])][0] ?? equipmentKey;
+      warnings.push(`${displayName}: ${missingCount} of ${TIME_NAMES.length * 7} expected day/time observations are missing. These gaps are excluded from averages.`);
+    }
+  }
+  for (const labels of equipmentLabels.values()) {
+    if (labels.size > 1) {
+      warnings.push(`Equipment names differ only by capitalization or spacing (${[...labels].join(" / ")}); these will be grouped together.`);
+    }
+  }
+  const closedRows = normalizedRows.filter((row) => row.closed).length;
+  if (closedRows > 0) {
+    warnings.push(`${closedRows} closed observation(s) were recorded. Closed periods are excluded from utilization averages.`);
+  }
+  return { rows: errors.length ? [] : normalizedRows, errors, warnings: [...new Set(warnings)] };
 }
 
 export async function parseUploadedData(
@@ -237,7 +363,7 @@ export async function parseUploadedData(
   fileName: string,
   gymName: string,
   rowLimit = 5000,
-): Promise<GymUpload & { rowsSaved: number }> {
+): Promise<ParsedUpload> {
   const extension = fileName.toLowerCase().split(".").pop();
   if (extension !== "csv" && extension !== "xlsx") {
     throw new Error("Choose a .xlsx or .csv file.");
@@ -324,6 +450,7 @@ export async function parseUploadedData(
     weekStartDate,
     rows: result.rows,
     rowsSaved: result.rows.length,
+    warnings: result.warnings,
     uploadedAt: new Date().toISOString(),
   };
 }

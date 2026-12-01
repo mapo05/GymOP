@@ -16,6 +16,10 @@ type DashboardData = {
   hasFloorPlan: boolean;
   events: Activity[];
   weekStarts: string[];
+  selectedWeekStarts: string[];
+  expectedWeekStarts: string[];
+  missingWeekStarts: string[];
+  dataWarnings: string[];
 };
 
 const EMPTY_DASHBOARD: DashboardData = {
@@ -25,12 +29,16 @@ const EMPTY_DASHBOARD: DashboardData = {
   hasFloorPlan: false,
   events: [],
   weekStarts: [],
+  selectedWeekStarts: [],
+  expectedWeekStarts: [],
+  missingWeekStarts: [],
+  dataWarnings: [],
 };
 
 const TIME_NAMES = ["Early morning", "Morning", "Mid-day", "Evening", "Late-night"];
 
 function machineKey(name: string) {
-  return name.trim().toLowerCase();
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 function numberText(value: number) {
@@ -42,6 +50,8 @@ export default function Home() {
   const [file, setFile] = useState<File | null>(null);
   const [floorPlanFile, setFloorPlanFile] = useState<File | null>(null);
   const [message, setMessage] = useState("");
+  const [uploadWarnings, setUploadWarnings] = useState<string[]>([]);
+  const [uploadWarning, setUploadWarning] = useState("");
   const [error, setError] = useState("");
   const [duplicate, setDuplicate] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,6 +66,7 @@ export default function Home() {
   const [tab, setTab] = useState<"results" | "upload">("results");
   const [loadingResults, setLoadingResults] = useState(false);
   const [floorMessage, setFloorMessage] = useState("");
+  const [floorWarning, setFloorWarning] = useState("");
   const [floorError, setFloorError] = useState("");
   const [limitMessage, setLimitMessage] = useState("");
   const [limitError, setLimitError] = useState("");
@@ -81,7 +92,8 @@ export default function Home() {
     [dashboard.results],
   );
   const backedUp = currentResults.filter((result) => result.status === "Backed up");
-  const isStale = dashboard.results.some((result) => result.isStale);
+  const unavailableResults = currentResults.filter((result) => result.status === "Unavailable");
+  const staleResults = currentResults.filter((result) => result.isStale);
 
   async function loadDashboard(name: string, count = weekCount, mode = weekendView) {
     const requestId = ++requestSequence.current;
@@ -144,6 +156,8 @@ export default function Home() {
 
   async function uploadData(replaceExisting: boolean) {
     setMessage("");
+    setUploadWarnings([]);
+    setUploadWarning("");
     setError("");
     setDuplicate(false);
     if (!gymName.trim()) {
@@ -171,6 +185,8 @@ export default function Home() {
         setError(data.error);
       } else {
         setMessage(data.message);
+        setUploadWarnings(Array.isArray(data.warnings) ? data.warnings : []);
+        setUploadWarning(typeof data.warning === "string" ? data.warning : "");
         await loadDashboard(gymName);
       }
     } catch {
@@ -206,6 +222,7 @@ export default function Home() {
   async function uploadFloorPlan(event: FormEvent) {
     event.preventDefault();
     setFloorMessage("");
+    setFloorWarning("");
     setFloorError("");
     if (!gymName.trim() || !floorPlanFile) {
       setFloorError("Enter your gym name and choose a PNG or JPG floor plan.");
@@ -220,6 +237,7 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       setFloorMessage(data.message);
+      setFloorWarning(typeof data.warning === "string" ? data.warning : "");
       await loadDashboard(gymName);
     } catch (uploadError) {
       setFloorError(uploadError instanceof Error ? uploadError.message : "The floor plan could not be saved.");
@@ -249,18 +267,18 @@ export default function Home() {
     }
   }
 
-  const staleDate = dashboard.weekStarts[0];
-  const showStaleWarning =
-    isStale &&
-    staleDate &&
-    Date.now() - new Date(`${staleDate}T00:00:00Z`).getTime() > 14 * 86400000;
-
   return (
     <main>
       <header className="topbar">
         <div>
-          <p className="eyebrow">Gym equipment congestion grader</p>
-          <h1>Understand what gets backed up</h1>
+          <img className="brand-logo" src="/gymop-logo.png" alt="GymOP" />
+          <h1>Gym Equipment Congestion Grader</h1>
+        </div>
+      </header>
+
+      <div className="gym-name-row">
+        <div className="privacy-notice" role="note">
+          A gym name is only a label, not a password. Anyone who knows it can view or change that gym&apos;s data.
         </div>
         <div className="gym-picker">
           <label htmlFor="gymName">Gym name</label>
@@ -274,31 +292,31 @@ export default function Home() {
               setDashboard(EMPTY_DASHBOARD);
               setUploads([]);
               setMessage("");
+              setUploadWarnings([]);
+              setUploadWarning("");
               setError("");
             }}
             placeholder="Gym A"
             autoComplete="organization"
           />
         </div>
-      </header>
-
-      <div className="privacy-notice" role="note">
-        A gym name is only a label, not a password. Anyone who knows it can view or change that gym&apos;s data.
       </div>
 
-      <nav className="tabs" aria-label="Main sections">
-        <button className={tab === "results" ? "active" : ""} onClick={() => setTab("results")}>
-          Results and recommendations
-        </button>
-        <button className={tab === "upload" ? "active" : ""} onClick={() => setTab("upload")}>
-          Upload weekly data
-        </button>
-      </nav>
+      <div className="dashboard-layout">
+        <nav className="tabs" aria-label="Main sections">
+          <button className={tab === "upload" ? "active" : ""} onClick={() => setTab("upload")}>
+            Upload Weekly Data
+          </button>
+          <button className={tab === "results" ? "active" : ""} onClick={() => setTab("results")}>
+            Results and Recommendations
+          </button>
+        </nav>
 
+        <div className="dashboard-content">
       {error && <div className="error" role="alert">{error}</div>}
-      {showStaleWarning && (
+      {staleResults.length > 0 && (
         <div className="warning" role="status">
-          Your newest data is more than two weeks old. Upload a recent week so these results stay useful.
+          These equipment/time results are based on observations more than two weeks old: {staleResults.map((result) => `${result.equipmentName} (${result.timeOfDay}, ${result.dayCategory})`).join(", ")}. Review them before making decisions.
         </div>
       )}
 
@@ -307,7 +325,7 @@ export default function Home() {
           <section className="card">
             <p className="eyebrow">Story 1</p>
             <h2>Upload weekly data</h2>
-            <p>Use a spreadsheet with daily rows for Monday through Sunday.</p>
+            <p>Use daily rows for Monday through Sunday. Optional columns can record units available during breakdowns or mark closures. See the upload guide for the exact format.</p>
             <form onSubmit={submitUpload} className="stack">
               <label htmlFor="weeklyFile">Weekly spreadsheet (.xlsx or .csv)</label>
               <input
@@ -318,6 +336,8 @@ export default function Home() {
                   setFile(event.target.files?.[0] ?? null);
                   setDuplicate(false);
                   setMessage("");
+                  setUploadWarnings([]);
+                  setUploadWarning("");
                   setError("");
                 }}
               />
@@ -340,6 +360,12 @@ export default function Home() {
               )}
             </form>
             {message && <div className="success" role="status">{message}</div>}
+            {uploadWarning && <div className="warning" role="status">{uploadWarning}</div>}
+            {uploadWarnings.length > 0 && (
+              <div className="warning" role="status">
+                <strong>Review these data warnings:</strong>{"\n"}{uploadWarnings.join("\n")}
+              </div>
+            )}
             {error && <div className="error" role="alert">{error}</div>}
             {uploads.length > 0 && (
               <div className="saved">
@@ -370,6 +396,7 @@ export default function Home() {
               <button type="submit" disabled={busy}>{busy ? "Saving..." : "Upload floor plan"}</button>
             </form>
             {floorMessage && <div className="success" role="status">{floorMessage}</div>}
+            {floorWarning && <div className="warning" role="status">{floorWarning}</div>}
             {floorError && <div className="error" role="alert">{floorError}</div>}
           </section>
         </div>
@@ -425,10 +452,22 @@ export default function Home() {
           </section>
 
           {loadingResults && <p className="muted">Loading your gym&apos;s results...</p>}
+          {!loadingResults && dashboard.missingWeekStarts.length > 0 && weekCount > 1 && (
+            <div className="warning" role="status">
+              This {weekCount}-week calendar window has missing uploads for: {dashboard.missingWeekStarts.join(", ")}. Results average only the weeks with available data.
+            </div>
+          )}
+          {!loadingResults && dashboard.dataWarnings.length > 0 && (
+            <div className="warning" role="status">
+              <strong>Data-quality warnings for the selected period:</strong>{"\n"}{dashboard.dataWarnings.join("\n")}
+            </div>
+          )}
           {!loadingResults && dashboard.results.length === 0 ? (
             <section className="empty card">
-              <h2>No weekly data yet</h2>
-              <p>Upload a valid weekly spreadsheet to see machine scores and recommendations.</p>
+              <h2>{dashboard.weekStarts.length ? "No usable open observations in this period" : "No weekly data yet"}</h2>
+              <p>{dashboard.weekStarts.length
+                ? "The selected period contains only closed or unavailable observations. Upload or select another week to calculate utilization."
+                : "Upload a valid weekly spreadsheet to see machine scores and recommendations."}</p>
               <button onClick={() => setTab("upload")}>Go to upload</button>
             </section>
           ) : (
@@ -437,7 +476,12 @@ export default function Home() {
                 <div className="section-heading">
                   <div>
                     <p className="eyebrow">Recommendations</p>
-                    <h2>{backedUp.length ? "Machines needing more capacity" : "No machines are backed up"}</h2>
+                    <h2>{backedUp.length ? "Machines to review for capacity" : unavailableResults.length ? "Some equipment is unavailable" : "No machines are backed up"}</h2>
+                    {dashboard.selectedWeekStarts.length > 0 && (
+                      <p className="muted">
+                        Based on {dashboard.selectedWeekStarts.length} uploaded week(s): {dashboard.selectedWeekStarts[dashboard.selectedWeekStarts.length - 1]} through {dashboard.selectedWeekStarts[0]}.
+                      </p>
+                    )}
                   </div>
                   <span className="badge">{selectedTime}</span>
                 </div>
@@ -451,18 +495,21 @@ export default function Home() {
                           <p className="muted">{result.dayCategory === "weekday" ? "Weekdays" : "Weekends"}</p>
                         )}
                         <p>
-                          Add <strong>{result.extraMachines}</strong> machine{result.extraMachines === 1 ? "" : "s"}.
+                          Estimated capacity gap: <strong>{result.extraMachines}</strong> unit{result.extraMachines === 1 ? "" : "s"}. Check whether repairing unavailable units could address the gap before purchasing.
                         </p>
-                        <p className="supporting">
+                        <p className="supporting">Weeks used: {result.weeksIncludedDates.join(", ")}.{" "}
                           {numberText(result.peoplePerHour)} people/hour · {numberText(result.minutesPerPerson)} minutes/person ·
-                          {" "}{result.points.toFixed(2)} points · limit {numberText(result.limit)} · {numberText(result.numberOwned)} owned
+                          {" "}{result.points.toFixed(2)} points · limit {numberText(result.limit)} · {numberText(result.numberAvailable)} available of {numberText(result.numberOwned)} owned
                         </p>
                       </article>
                     ))}
                   </div>
                 ) : (
-                  <p className="plain-message">No machines are backed up for this time of day and view.</p>
+                  <p className="plain-message">{unavailableResults.length
+                    ? "No available units could be scored for this time of day and view. Check the recorded maintenance/availability status."
+                    : "No machines are backed up for this time of day and view."}</p>
                 )}
+                <p className="muted">These are rule-based utilization estimates, not measured wait times. Review local conditions before buying or removing equipment.</p>
               </section>
 
               <section className="card">
@@ -470,6 +517,7 @@ export default function Home() {
                   <div>
                     <p className="eyebrow">Scores</p>
                     <h2>Machine results</h2>
+                    <p className="muted">Points = (minutes/person ÷ 5) × people/hour ÷ machines available. A machine is flagged only when points exceed its limit. Unavailable equipment is not scored.</p>
                   </div>
                 </div>
                 {currentResults.length ? (
@@ -478,22 +526,24 @@ export default function Home() {
                       <thead>
                         <tr>
                           <th>Rank</th><th>Machine</th><th>Day group</th><th>People/hour</th>
-                          <th>Minutes/person</th><th>Points</th><th>Limit</th><th>Owned</th><th>Status</th>
+                          <th>Minutes/person</th><th>Weeks used</th><th>Points</th><th>Limit</th><th>Available</th><th>Owned</th><th>Status</th>
                         </tr>
                       </thead>
                       <tbody>
                         {currentResults.map((result) => (
                           <tr key={`${result.equipmentName}-${result.dayCategory}`}>
-                            <td>{result.rank}</td>
-                            <td>{result.equipmentName}</td>
+                            <td>{result.rank ?? "—"}</td>
+                            <td>{result.equipmentName}{result.isStale && <span className="stale-badge">Stale</span>}</td>
                             <td>{result.dayCategory === "same" ? "Combined" : result.dayCategory}</td>
                             <td>{numberText(result.peoplePerHour)}</td>
                             <td>{numberText(result.minutesPerPerson)}</td>
-                            <td>{result.points.toFixed(2)}</td>
+                            <td>{result.weeksIncludedDates.join(", ")}</td>
+                            <td>{result.status === "Unavailable" ? "—" : result.points.toFixed(2)}</td>
                             <td>{numberText(result.limit)}</td>
+                            <td>{numberText(result.numberAvailable)}</td>
                             <td>{numberText(result.numberOwned)}</td>
                             <td>
-                              <span className={`status-label ${result.status === "Backed up" ? "is-backed" : "is-clear"}`}>
+                              <span className={`status-label ${result.status === "Backed up" ? "is-backed" : result.status === "Unavailable" ? "is-unavailable" : "is-clear"}`}>
                                 {result.status}
                               </span>
                             </td>
@@ -599,12 +649,12 @@ export default function Home() {
                           return (
                             <span
                               key={`${result.equipmentName}-${result.dayCategory}`}
-                              className={`map-marker ${result.status === "Backed up" ? "marker-backed" : "marker-clear"}`}
+                              className={`map-marker ${result.status === "Backed up" ? "marker-backed" : result.status === "Unavailable" ? "marker-unavailable" : "marker-clear"}`}
                               style={{ left: `${position.x * 100}%`, top: `${position.y * 100}%` }}
                               aria-label={`${result.equipmentName}: ${result.status}`}
                               onClick={(event) => event.stopPropagation()}
                             >
-                              {result.status === "Backed up" ? "Backed up" : "Not backed up"}: {result.equipmentName}
+                              {result.status}: {result.equipmentName}
                             </span>
                           );
                         })}
@@ -617,7 +667,7 @@ export default function Home() {
                           );
                           return (
                             <div className="machine-status-row" key={`${name}-status`}>
-                              <span className={`status-dot ${result ? (result.status === "Backed up" ? "backed" : "clear") : "unknown"}`} />
+                              <span className={`status-dot ${result ? (result.status === "Backed up" ? "backed" : result.status === "Unavailable" ? "unknown" : "clear") : "unknown"}`} />
                               <span>{name}</span>
                               <strong>{result?.status ?? "No data for this time"}</strong>
                             </div>
@@ -632,6 +682,8 @@ export default function Home() {
           )}
         </>
       )}
+        </div>
+      </div>
     </main>
   );
 }

@@ -1,6 +1,6 @@
 # Gym Equipment Congestion Grader: Security Specification
 
-No code is included. This describes what the system must guarantee. Assumption numbers (A1, A2, ...) refer to `requirements.md`.
+No code is included. This describes desired security guarantees; they are not all implemented in the prototype. Assumption numbers (A1, A2, ...) refer to `requirements.md`. In particular, gym-manager authentication and server-side authorization are not implemented. See README before using hosted data.
 
 ## 1. What we are protecting
 
@@ -63,6 +63,8 @@ No personal member information is collected (see SEC-18), which removes a whole 
 - **SEC-26** (unwanted) If something fails, then the system shall show a plain-English message and shall not reveal file paths, database details, or program internals.
 
 ### Recording what happens
+
+The activity history is an application audit log. GymOP does not record video or process camera footage.
 
 - **SEC-27** (event) When anyone signs in or fails to, uploads, replaces a week, changes a limit, uploads a floor plan, or when an operator creates, resets, or deletes a gym, the system shall record who, which gym, what, and when.
 - **SEC-28** (ubiquitous) The system shall never write passwords or session keys to the record.

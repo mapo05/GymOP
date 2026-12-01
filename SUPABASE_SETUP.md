@@ -73,7 +73,3 @@ Use a made-up gym name and test data only. Run this checklist after configuring 
 - [ ] Confirm storage/API failures produce a clear error or partial-success warning.
 
 This checklist cannot be marked complete based on code review alone. It requires a live test against the configured Supabase project.
-
-Existing data saved in a local `.gymop-data` folder is not migrated automatically.
-Keep a backup and migrate it separately after Supabase is configured if it needs
-to be retained.

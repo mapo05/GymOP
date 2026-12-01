@@ -5,13 +5,12 @@ GymOP accepts weekly CSV/XLSX gym equipment observations, validates the data, ca
 ## Run locally
 
 1. Use Node.js 20.9 or newer.
-2. Configure Supabase by following `SUPABASE_SETUP.md`.
-3. In the project folder, run `npm ci` (uses the committed lockfile).
-4. Run `npm run dev`.
-5. Open <http://localhost:3000>.
-6. Enter a gym label and upload `test-upload-week.csv`.
+2. In the project folder, run `npm ci` (uses the committed lockfile).
+3. Run `npm run dev`.
+4. Open <http://localhost:3000>.
+5. Enter a gym label and upload `test-upload-week.csv`.
 
-All application data is stored in Supabase. The app will not fall back to local files or Vercel Blob if Supabase is not configured.
+Local uploads and settings are saved under `.gymop-data`. Configure Supabase or Vercel Blob for hosted persistence; see the setup documents.
 
 ## What the prototype does
 
@@ -39,7 +38,7 @@ The data does not measure queues, wait times, concurrency, or actual demand for 
 - Data are manually collected or simulated; no video, camera, or computer-vision functionality is part of the current workflow.
 - The schema does not capture exact queue lengths, wait times, or all contextual factors. Closures and unavailable equipment can be marked, but the observations still need to be supplied by the manager.
 - A gym name is only a label, not authentication. Anyone who knows a gym name can view or change that gym's data. The API currently has no manager sign-in or server-side authorization. Do not use real/member data or deploy for untrusted users without implementing and testing authentication/authorization.
-- Supabase persistence is required; live end-to-end verification must be performed in the configured project.
+- Supabase persistence is implemented, but live end-to-end verification must be performed in the configured project.
 
 ## Checks
 

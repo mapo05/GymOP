@@ -29,8 +29,9 @@ Do not prefix either variable with `NEXT_PUBLIC_`. Never commit `.env.local`,
 paste the secret into Copilot, or expose it in client-side code. The existing
 `.gitignore` ignores `.env*`.
 
-The Supabase backend is selected when both variables are present. If they are
-not configured, the existing Vercel Blob/local-file behavior remains available.
+Supabase is the required storage backend. The application refuses persistence
+operations when either variable is missing; it does not fall back to local
+files or Vercel Blob.
 
 ## 3. Run and verify locally
 

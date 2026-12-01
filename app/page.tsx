@@ -271,8 +271,14 @@ export default function Home() {
     <main>
       <header className="topbar">
         <div>
-          <p className="eyebrow">Gym equipment congestion grader</p>
-          <h1>Understand what gets backed up</h1>
+          <img className="brand-logo" src="/gymop-logo.png" alt="GymOP" />
+          <h1>Gym Equipment Congestion Grader</h1>
+        </div>
+      </header>
+
+      <div className="gym-name-row">
+        <div className="privacy-notice" role="note">
+          A gym name is only a label, not a password. Anyone who knows it can view or change that gym&apos;s data.
         </div>
         <div className="gym-picker">
           <label htmlFor="gymName">Gym name</label>
@@ -294,21 +300,19 @@ export default function Home() {
             autoComplete="organization"
           />
         </div>
-      </header>
-
-      <div className="privacy-notice" role="note">
-        A gym name is only a label, not a password. Anyone who knows it can view or change that gym&apos;s data.
       </div>
 
-      <nav className="tabs" aria-label="Main sections">
-        <button className={tab === "results" ? "active" : ""} onClick={() => setTab("results")}>
-          Results and recommendations
-        </button>
-        <button className={tab === "upload" ? "active" : ""} onClick={() => setTab("upload")}>
-          Upload weekly data
-        </button>
-      </nav>
+      <div className="dashboard-layout">
+        <nav className="tabs" aria-label="Main sections">
+          <button className={tab === "upload" ? "active" : ""} onClick={() => setTab("upload")}>
+            Upload Weekly Data
+          </button>
+          <button className={tab === "results" ? "active" : ""} onClick={() => setTab("results")}>
+            Results and Recommendations
+          </button>
+        </nav>
 
+        <div className="dashboard-content">
       {error && <div className="error" role="alert">{error}</div>}
       {staleResults.length > 0 && (
         <div className="warning" role="status">
@@ -678,6 +682,8 @@ export default function Home() {
           )}
         </>
       )}
+        </div>
+      </div>
     </main>
   );
 }

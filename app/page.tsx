@@ -1,7 +1,8 @@
 "use client";
 
-import { FormEvent, MouseEvent, useEffect, useMemo, useRef, useState } from "react";
-import type { Result } from "@/lib/analytics";
+import { DragEvent, FormEvent, MouseEvent, useEffect, useMemo, useRef, useState } from "react";
+import type { Grade, PastMonthMachine, PastMonthReport, Result } from "@/lib/analytics";
+import WeeklyDataBuilder from "./weekly-data-builder";
 
 type UploadSummary = {
   weekStartDate: string;
@@ -12,8 +13,10 @@ type Activity = { at: string; message: string };
 type DashboardData = {
   results: Result[];
   limits: Record<string, number>;
+  brokenMachines: Record<string, number>;
   placements: Record<string, { x: number; y: number }>;
   hasFloorPlan: boolean;
+  pastMonth: PastMonthReport;
   events: Activity[];
   weekStarts: string[];
   selectedWeekStarts: string[];
@@ -25,8 +28,10 @@ type DashboardData = {
 const EMPTY_DASHBOARD: DashboardData = {
   results: [],
   limits: {},
+  brokenMachines: {},
   placements: {},
   hasFloorPlan: false,
+  pastMonth: { weeks: [], machines: [] },
   events: [],
   weekStarts: [],
   selectedWeekStarts: [],
@@ -45,6 +50,109 @@ function numberText(value: number) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
 
+function gradeText(grade: Grade | null) {
+  return grade === "E" ? "E — Empty" : grade ?? "—";
+}
+
+const CHART_COLORS = ["#2f4156", "#567c8d", "#8a6c5a", "#547847", "#7b5b8c"];
+const MACHINE_MARKER_COLORS = [
+  "#ff595e",
+  "#ffca3a",
+  "#1982c4",
+  "#6a4c93",
+  "#00b4d8",
+  "#f77f00",
+  "#43aa8b",
+  "#f72585",
+  "#8ac926",
+  "#8338ec",
+];
+
+function PastMonthLineChart({ machine, weeks }: { machine: PastMonthMachine; weeks: string[] }) {
+  const width = 720;
+  const height = 270;
+  const margin = { top: 16, right: 18, bottom: 40, left: 52 };
+  const plotWidth = width - margin.left - margin.right;
+  const plotHeight = height - margin.top - margin.bottom;
+  const values = machine.series.flatMap((series) => series.points.filter((value): value is number => value !== null));
+  const maxValue = Math.max(1, ...values);
+  const yMax = Math.max(1, Math.ceil(maxValue / 5) * 5);
+  const x = (index: number) =>
+    margin.left + (weeks.length > 1 ? (index * plotWidth) / (weeks.length - 1) : plotWidth / 2);
+  const y = (value: number) => margin.top + plotHeight - (value / yMax) * plotHeight;
+  const dateLabel = (date: string) =>
+    new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" })
+      .format(new Date(`${date}T00:00:00Z`));
+
+  return (
+    <div className="past-month-chart">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`${machine.equipmentName} weekly points by time of day`}
+      >
+        <title>{machine.equipmentName}: points by week and time of day</title>
+        {[0, yMax / 2, yMax].map((tick) => (
+          <g key={tick}>
+            <line x1={margin.left} x2={width - margin.right} y1={y(tick)} y2={y(tick)} className="chart-gridline" />
+            <text x={margin.left - 10} y={y(tick) + 4} textAnchor="end" className="chart-axis-label">{numberText(tick)}</text>
+          </g>
+        ))}
+        {machine.series.map((series, seriesIndex) => {
+          let drawing = false;
+          let path = "";
+          series.points.forEach((value, pointIndex) => {
+            if (value === null) {
+              drawing = false;
+              return;
+            }
+            path += `${drawing ? "L" : "M"} ${x(pointIndex)} ${y(value)} `;
+            drawing = true;
+          });
+          return (
+            <g key={series.timeOfDay}>
+              {path && (
+                <path
+                  d={path}
+                  fill="none"
+                  stroke={CHART_COLORS[seriesIndex % CHART_COLORS.length]}
+                  strokeWidth="3"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              )}
+              {series.points.map((value, pointIndex) => value === null ? null : (
+                <circle
+                  key={`${series.timeOfDay}-${pointIndex}`}
+                  cx={x(pointIndex)}
+                  cy={y(value)}
+                  r="4"
+                  fill={CHART_COLORS[seriesIndex % CHART_COLORS.length]}
+                >
+                  <title>{`${dateLabel(weeks[pointIndex])}, ${series.timeOfDay}: ${value.toFixed(2)} points`}</title>
+                </circle>
+              ))}
+            </g>
+          );
+        })}
+        {weeks.map((week, index) => (
+          <text key={week} x={x(index)} y={height - 12} textAnchor="middle" className="chart-axis-label">
+            {dateLabel(week)}
+          </text>
+        ))}
+      </svg>
+      <ul className="chart-legend">
+        {machine.series.map((series, index) => (
+          <li key={series.timeOfDay}>
+            <span className="chart-legend-swatch" style={{ backgroundColor: CHART_COLORS[index % CHART_COLORS.length] }} />
+            {series.timeOfDay}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function Home() {
   const [gymName, setGymName] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -55,21 +163,24 @@ export default function Home() {
   const [error, setError] = useState("");
   const [duplicate, setDuplicate] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [weeklyDragActive, setWeeklyDragActive] = useState(false);
+  const [floorDragActive, setFloorDragActive] = useState(false);
   const [uploads, setUploads] = useState<UploadSummary[]>([]);
   const [dashboard, setDashboard] = useState<DashboardData>(EMPTY_DASHBOARD);
-  const [weekCount, setWeekCount] = useState(1);
   const [weekendView, setWeekendView] = useState<"same" | "separate">("same");
   const [selectedDay, setSelectedDay] = useState<"weekday" | "weekend">("weekday");
   const [selectedTime, setSelectedTime] = useState("Early morning");
   const [selectedMachine, setSelectedMachine] = useState("");
   const [limitValues, setLimitValues] = useState<Record<string, string>>({});
-  const [tab, setTab] = useState<"results" | "upload">("results");
+  const [tab, setTab] = useState<"results" | "upload" | "past-month">("upload");
   const [loadingResults, setLoadingResults] = useState(false);
   const [floorMessage, setFloorMessage] = useState("");
   const [floorWarning, setFloorWarning] = useState("");
   const [floorError, setFloorError] = useState("");
   const [limitMessage, setLimitMessage] = useState("");
   const [limitError, setLimitError] = useState("");
+  const [brokenMachinesMessage, setBrokenMachinesMessage] = useState("");
+  const [brokenMachinesError, setBrokenMachinesError] = useState("");
   const mapRef = useRef<HTMLDivElement>(null);
   const requestSequence = useRef(0);
 
@@ -91,11 +202,19 @@ export default function Home() {
     () => [...new Set(dashboard.results.map((result) => result.equipmentName))].sort(),
     [dashboard.results],
   );
+  const ownedCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const result of dashboard.results) {
+      const key = machineKey(result.equipmentName);
+      counts[key] = Math.max(counts[key] ?? 0, result.numberOwned);
+    }
+    return counts;
+  }, [dashboard.results]);
   const backedUp = currentResults.filter((result) => result.status === "Backed up");
   const unavailableResults = currentResults.filter((result) => result.status === "Unavailable");
   const staleResults = currentResults.filter((result) => result.isStale);
 
-  async function loadDashboard(name: string, count = weekCount, mode = weekendView) {
+  async function loadDashboard(name: string, mode = weekendView) {
     const requestId = ++requestSequence.current;
     if (!name.trim()) {
       setDashboard(EMPTY_DASHBOARD);
@@ -108,7 +227,7 @@ export default function Home() {
     try {
       const query = new URLSearchParams({
         gymName: name.trim(),
-        weekCount: String(count),
+        weekCount: "1",
         weekendView: mode,
       });
       const [resultResponse, uploadResponse] = await Promise.all([
@@ -136,7 +255,7 @@ export default function Home() {
       250,
     );
     return () => window.clearTimeout(timeout);
-  }, [gymName, weekCount, weekendView]);
+  }, [gymName, weekendView]);
 
   useEffect(() => {
     setLimitValues((values) => {
@@ -152,6 +271,62 @@ export default function Home() {
   async function submitUpload(event: FormEvent) {
     event.preventDefault();
     await uploadData(false);
+  }
+
+  function selectWeeklyFile(selectedFile: File | null) {
+    setFile(selectedFile);
+    setDuplicate(false);
+    setMessage("");
+    setUploadWarnings([]);
+    setUploadWarning("");
+    setError("");
+    setBrokenMachinesMessage("");
+    setBrokenMachinesError("");
+  }
+
+  function dropWeeklyFile(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setWeeklyDragActive(false);
+    const droppedFiles = event.dataTransfer.files;
+    if (droppedFiles.length !== 1) {
+      selectWeeklyFile(null);
+      setError("Drop one .xlsx or .csv file.");
+      return;
+    }
+    const selectedFile = droppedFiles[0];
+    const extension = selectedFile.name.toLowerCase().split(".").pop();
+    if (extension !== "xlsx" && extension !== "csv") {
+      selectWeeklyFile(null);
+      setError("Choose an .xlsx or .csv file.");
+      return;
+    }
+    selectWeeklyFile(selectedFile);
+  }
+
+  function selectFloorPlanFile(selectedFile: File | null) {
+    setFloorPlanFile(selectedFile);
+    setFloorMessage("");
+    setFloorWarning("");
+    setFloorError("");
+  }
+
+  function dropFloorPlan(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setFloorDragActive(false);
+    const droppedFiles = event.dataTransfer.files;
+    if (droppedFiles.length !== 1) {
+      selectFloorPlanFile(null);
+      setFloorError("Drop one PNG or JPG floor plan.");
+      return;
+    }
+    const selectedFile = droppedFiles[0];
+    const extension = selectedFile.name.toLowerCase().split(".").pop();
+    if (extension !== "png" && extension !== "jpg" && extension !== "jpeg") {
+      selectFloorPlanFile(null);
+      setFloorError("Choose a PNG or JPG floor plan.");
+      return;
+    }
+    selectFloorPlanFile(selectedFile);
   }
 
   async function uploadData(replaceExisting: boolean) {
@@ -216,6 +391,47 @@ export default function Home() {
       await loadDashboard(gymName);
     } catch (saveError) {
       setLimitError(saveError instanceof Error ? saveError.message : "The limit could not be saved.");
+    }
+  }
+
+  function adjustLimit(name: string, change: number) {
+    const key = machineKey(name);
+    const savedLimit = dashboard.limits[key] ?? 12;
+    const currentLimit = Number(limitValues[key] ?? savedLimit);
+    const startingLimit = Number.isFinite(currentLimit) && currentLimit > 0 ? currentLimit : savedLimit;
+    const nextLimit = Math.max(0.01, Math.round((startingLimit + change) * 100) / 100);
+    setLimitValues((values) => ({ ...values, [key]: String(nextLimit) }));
+    setLimitMessage("");
+    setLimitError("");
+  }
+
+  async function saveBrokenMachines(name: string, value: string) {
+    setBrokenMachinesMessage("");
+    setBrokenMachinesError("");
+    const count = Number(value);
+    const owned = ownedCounts[machineKey(name)] ?? 0;
+    if (!Number.isInteger(count) || count < 0 || count > owned) {
+      setBrokenMachinesError(`Enter a whole number from 0 to ${owned} for ${name}.`);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const response = await fetch("/api/story1/broken-machines", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gymName, equipmentName: name, brokenCount: count }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      setBrokenMachinesMessage(data.message);
+      await loadDashboard(gymName);
+    } catch (saveError) {
+      setBrokenMachinesError(
+        saveError instanceof Error ? saveError.message : "The broken-machine count could not be saved.",
+      );
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -310,6 +526,9 @@ export default function Home() {
           <button className={tab === "results" ? "active" : ""} onClick={() => setTab("results")}>
             Results and Recommendations
           </button>
+          <button className={tab === "past-month" ? "active" : ""} onClick={() => setTab("past-month")}>
+            Past Month Report
+          </button>
         </nav>
 
         <div className="dashboard-content">
@@ -327,20 +546,25 @@ export default function Home() {
             <h2>Upload weekly data</h2>
             <p>Use daily rows for Monday through Sunday. Optional columns can record units available during breakdowns or mark closures. See the upload guide for the exact format.</p>
             <form onSubmit={submitUpload} className="stack">
-              <label htmlFor="weeklyFile">Weekly spreadsheet (.xlsx or .csv)</label>
-              <input
-                id="weeklyFile"
-                type="file"
-                accept=".xlsx,.csv"
-                onChange={(event) => {
-                  setFile(event.target.files?.[0] ?? null);
-                  setDuplicate(false);
-                  setMessage("");
-                  setUploadWarnings([]);
-                  setUploadWarning("");
-                  setError("");
+              <div
+                className={`drop-zone${weeklyDragActive ? " is-dragging" : ""}`}
+                onDragEnter={(event) => { event.preventDefault(); setWeeklyDragActive(true); }}
+                onDragOver={(event) => event.preventDefault()}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node)) setWeeklyDragActive(false);
                 }}
-              />
+                onDrop={dropWeeklyFile}
+              >
+                <label htmlFor="weeklyFile">Weekly spreadsheet (.xlsx or .csv)</label>
+                <p className="drop-zone-copy">Drag and drop a spreadsheet here, or choose a file below.</p>
+                <input
+                  id="weeklyFile"
+                  type="file"
+                  accept=".xlsx,.csv"
+                  onChange={(event) => selectWeeklyFile(event.target.files?.[0] ?? null)}
+                />
+                {file && <p className="selected-file">Selected: {file.name}</p>}
+              </div>
               {duplicate ? (
                 <div className="decision" role="alert">
                   <p><strong>That week already exists.</strong></p>
@@ -359,6 +583,7 @@ export default function Home() {
                 </button>
               )}
             </form>
+            <WeeklyDataBuilder />
             {message && <div className="success" role="status">{message}</div>}
             {uploadWarning && <div className="warning" role="status">{uploadWarning}</div>}
             {uploadWarnings.length > 0 && (
@@ -386,13 +611,25 @@ export default function Home() {
             <h2>Floor plan</h2>
             <p>Upload a PNG or JPG image up to 10 MB, then place machines on it.</p>
             <form onSubmit={uploadFloorPlan} className="stack">
-              <label htmlFor="floorFile">Choose a floor plan</label>
-              <input
-                id="floorFile"
-                type="file"
-                accept=".png,.jpg,.jpeg,image/png,image/jpeg"
-                onChange={(event) => setFloorPlanFile(event.target.files?.[0] ?? null)}
-              />
+              <div
+                className={`drop-zone${floorDragActive ? " is-dragging" : ""}`}
+                onDragEnter={(event) => { event.preventDefault(); setFloorDragActive(true); }}
+                onDragOver={(event) => event.preventDefault()}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node)) setFloorDragActive(false);
+                }}
+                onDrop={dropFloorPlan}
+              >
+                <label htmlFor="floorFile">Choose a floor plan</label>
+                <p className="drop-zone-copy">Drag and drop a PNG or JPG here, or choose a file below.</p>
+                <input
+                  id="floorFile"
+                  type="file"
+                  accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+                  onChange={(event) => selectFloorPlanFile(event.target.files?.[0] ?? null)}
+                />
+                {floorPlanFile && <p className="selected-file">Selected: {floorPlanFile.name}</p>}
+              </div>
               <button type="submit" disabled={busy}>{busy ? "Saving..." : "Upload floor plan"}</button>
             </form>
             {floorMessage && <div className="success" role="status">{floorMessage}</div>}
@@ -400,7 +637,7 @@ export default function Home() {
             {floorError && <div className="error" role="alert">{floorError}</div>}
           </section>
         </div>
-      ) : (
+      ) : tab === "results" ? (
         <>
           <section className="controls card">
             <div className="control">
@@ -428,18 +665,6 @@ export default function Home() {
               </div>
             )}
             <div className="control">
-              <label htmlFor="weekCount">Weeks to include</label>
-              <select
-                id="weekCount"
-                value={weekCount}
-                onChange={(event) => setWeekCount(Number(event.target.value))}
-              >
-                <option value={1}>Most recent week</option>
-                <option value={4}>Most recent 4 weeks</option>
-                <option value={12}>Most recent 12 weeks</option>
-              </select>
-            </div>
-            <div className="control">
               <label htmlFor="timeOfDay">Time of day</label>
               <select
                 id="timeOfDay"
@@ -452,11 +677,6 @@ export default function Home() {
           </section>
 
           {loadingResults && <p className="muted">Loading your gym&apos;s results...</p>}
-          {!loadingResults && dashboard.missingWeekStarts.length > 0 && weekCount > 1 && (
-            <div className="warning" role="status">
-              This {weekCount}-week calendar window has missing uploads for: {dashboard.missingWeekStarts.join(", ")}. Results average only the weeks with available data.
-            </div>
-          )}
           {!loadingResults && dashboard.dataWarnings.length > 0 && (
             <div className="warning" role="status">
               <strong>Data-quality warnings for the selected period:</strong>{"\n"}{dashboard.dataWarnings.join("\n")}
@@ -526,7 +746,7 @@ export default function Home() {
                       <thead>
                         <tr>
                           <th>Rank</th><th>Machine</th><th>Day group</th><th>People/hour</th>
-                          <th>Minutes/person</th><th>Weeks used</th><th>Points</th><th>Limit</th><th>Available</th><th>Owned</th><th>Status</th>
+                          <th>Minutes/person</th><th>Weeks used</th><th>Points</th><th>Limit</th><th>Grade</th><th>Available</th><th>Owned</th><th>Status</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -540,6 +760,11 @@ export default function Home() {
                             <td>{result.weeksIncludedDates.join(", ")}</td>
                             <td>{result.status === "Unavailable" ? "—" : result.points.toFixed(2)}</td>
                             <td>{numberText(result.limit)}</td>
+                            <td>
+                              <span className={`grade-badge${result.grade ? ` grade-${result.grade.toLowerCase()}` : ""}`}>
+                                {gradeText(result.grade)}
+                              </span>
+                            </td>
                             <td>{numberText(result.numberAvailable)}</td>
                             <td>{numberText(result.numberOwned)}</td>
                             <td>
@@ -559,25 +784,85 @@ export default function Home() {
 
               <section className="grid-two">
                 <section className="card">
-                  <p className="eyebrow">Machine limits</p>
-                  <h2>Change a limit</h2>
-                  <p>Points above the limit mean the machine is backed up. Every new machine starts at 12.</p>
+                  <p className="eyebrow limit-section-eyebrow">Machine limits</p>
+                  <h2 className="limit-section-title">Manage limits to accurately display busy machines</h2>
+                  <p>
+                    GymOP gives each machine points based on the data you upload. The cutoff controls when the app
+                    labels it “Backed up.” A higher cutoff means fewer results are flagged; a lower cutoff means more.
+                    This changes the app’s labels and recommendations, not actual machine use or wait times. New
+                    machines start at 12.
+                  </p>
+                  <p className="muted">
+                    Broken-machine counts reduce available units in current scores. Past-month history continues to
+                    use availability recorded in each weekly upload.
+                  </p>
                   {machineNames.length ? (
                     <div className="limit-list">
                       {machineNames.map((name) => {
                         const key = machineKey(name);
+                        const limitValue = limitValues[key] ?? String(dashboard.limits[key] ?? 12);
+                        const draftLimit = Number(limitValue);
+                        const previewResult = mapResults.find((result) => machineKey(result.equipmentName) === key);
+                        const hasValidDraftLimit = Number.isFinite(draftLimit) && draftLimit > 0;
                         return (
                           <div className="limit-row" key={key}>
-                            <label htmlFor={`limit-${key}`}>{name}</label>
-                            <input
-                              id={`limit-${key}`}
-                              type="number"
-                              min="0.01"
-                              step="any"
-                              value={limitValues[key] ?? String(dashboard.limits[key] ?? 12)}
-                              onChange={(event) => setLimitValues((values) => ({ ...values, [key]: event.target.value }))}
-                            />
-                            <button onClick={() => saveLimit(name)}>Save</button>
+                            <label className="limit-machine" htmlFor={`limit-${key}`}>{name}</label>
+                            <div className="limit-adjuster">
+                              <button
+                                className="secondary"
+                                type="button"
+                                aria-label={`Lower ${name} cutoff by 1 point`}
+                                onClick={() => adjustLimit(name, -1)}
+                              >
+                                -1
+                              </button>
+                              <input
+                                id={`limit-${key}`}
+                                type="number"
+                                min="0.01"
+                                step="any"
+                                aria-label={`${name} cutoff in points`}
+                                value={limitValue}
+                                onChange={(event) => setLimitValues((values) => ({ ...values, [key]: event.target.value }))}
+                              />
+                              <button
+                                className="secondary"
+                                type="button"
+                                aria-label={`Raise ${name} cutoff by 1 point`}
+                                onClick={() => adjustLimit(name, 1)}
+                              >
+                                +1
+                              </button>
+                              <button type="button" onClick={() => saveLimit(name)}>Save cutoff</button>
+                            </div>
+                            <div className="limit-preview" aria-live="polite">
+                              {previewResult?.status === "Unavailable" ? (
+                                <span>{selectedTime} score: no score because no machines were available.</span>
+                              ) : previewResult && hasValidDraftLimit ? (
+                                <span>
+                                  {selectedTime} score: <strong>{previewResult.points.toFixed(2)} points</strong>.
+                                  With a cutoff of {numberText(draftLimit)}, preview:{" "}
+                                  <strong>{previewResult.points > draftLimit ? "Backed up" : "Not backed up"}</strong>.
+                                </span>
+                              ) : !hasValidDraftLimit ? (
+                                <span>Enter a cutoff above 0 to preview the result.</span>
+                              ) : (
+                                <span>No score is available for {selectedTime} in this view.</span>
+                              )}
+                            </div>
+                            <div className="broken-count-row">
+                              <label htmlFor={`broken-${key}`}>Broken machines now (of {ownedCounts[key] ?? 0} owned)</label>
+                              <select
+                                id={`broken-${key}`}
+                                value={String(Math.min(dashboard.brokenMachines[key] ?? 0, ownedCounts[key] ?? 0))}
+                                onChange={(event) => saveBrokenMachines(name, event.target.value)}
+                                disabled={busy}
+                              >
+                                {Array.from({ length: (ownedCounts[key] ?? 0) + 1 }, (_, count) => (
+                                  <option key={count} value={count}>{count}</option>
+                                ))}
+                              </select>
+                            </div>
                           </div>
                         );
                       })}
@@ -585,6 +870,8 @@ export default function Home() {
                   ) : <p>No machines found.</p>}
                   {limitMessage && <div className="success" role="status">{limitMessage}</div>}
                   {limitError && <div className="error" role="alert">{limitError}</div>}
+                  {brokenMachinesMessage && <div className="success" role="status">{brokenMachinesMessage}</div>}
+                  {brokenMachinesError && <div className="error" role="alert">{brokenMachinesError}</div>}
                 </section>
 
                 <section className="card">
@@ -646,28 +933,40 @@ export default function Home() {
                         {mapResults.map((result) => {
                           const position = dashboard.placements[machineKey(result.equipmentName)];
                           if (!position) return null;
+                          const machineIndex = machineNames.findIndex(
+                            (name) => machineKey(name) === machineKey(result.equipmentName),
+                          );
                           return (
                             <span
                               key={`${result.equipmentName}-${result.dayCategory}`}
-                              className={`map-marker ${result.status === "Backed up" ? "marker-backed" : result.status === "Unavailable" ? "marker-unavailable" : "marker-clear"}`}
-                              style={{ left: `${position.x * 100}%`, top: `${position.y * 100}%` }}
+                              className="map-marker"
+                              style={{
+                                left: `${position.x * 100}%`,
+                                top: `${position.y * 100}%`,
+                                backgroundColor: MACHINE_MARKER_COLORS[machineIndex % MACHINE_MARKER_COLORS.length],
+                              }}
+                              role="img"
                               aria-label={`${result.equipmentName}: ${result.status}`}
+                              title={`${result.equipmentName}: ${result.status}`}
                               onClick={(event) => event.stopPropagation()}
-                            >
-                              {result.status}: {result.equipmentName}
-                            </span>
+                            />
                           );
                         })}
                       </div>
                       <div className="machine-status">
-                        <h3>{selectedTime} status</h3>
-                        {machineNames.map((name) => {
+                        <h3>{selectedTime} machine key and status</h3>
+                        <p className="muted">Dot colors identify machines; status is listed beside each name.</p>
+                        {machineNames.map((name, machineIndex) => {
                           const result = mapResults.find(
                             (item) => machineKey(item.equipmentName) === machineKey(name),
                           );
                           return (
                             <div className="machine-status-row" key={`${name}-status`}>
-                              <span className={`status-dot ${result ? (result.status === "Backed up" ? "backed" : result.status === "Unavailable" ? "unknown" : "clear") : "unknown"}`} />
+                              <span
+                                className="machine-dot"
+                                style={{ backgroundColor: MACHINE_MARKER_COLORS[machineIndex % MACHINE_MARKER_COLORS.length] }}
+                                aria-hidden="true"
+                              />
                               <span>{name}</span>
                               <strong>{result?.status ?? "No data for this time"}</strong>
                             </div>
@@ -681,6 +980,61 @@ export default function Home() {
             </>
           )}
         </>
+      ) : (
+        <section className="past-month-page">
+          <section className="card">
+            <p className="eyebrow">Monthly utilization</p>
+            <h2>Past Month Report</h2>
+            <p>Weekly points are shown by time of day for the four calendar weeks ending with the latest uploaded week. Missing and unavailable observations are not counted as zero.</p>
+            {dashboard.pastMonth.weeks.length > 0 && (
+              <p className="muted">
+                Reporting weeks: {dashboard.pastMonth.weeks[0]} through {dashboard.pastMonth.weeks[dashboard.pastMonth.weeks.length - 1]}.
+              </p>
+            )}
+          </section>
+          {!gymName.trim() ? (
+            <section className="empty card">
+              <h2>Enter a gym name</h2>
+              <p>Enter the gym name above to view its past month report.</p>
+            </section>
+          ) : loadingResults ? (
+            <p className="muted">Loading the past month report...</p>
+          ) : dashboard.pastMonth.machines.length ? (
+            <div className="past-month-list">
+              {dashboard.pastMonth.machines.map((machine) => {
+                return (
+                  <article className="card past-month-machine" key={machine.equipmentName}>
+                    <div className="past-month-chart-panel">
+                      <h3>{machine.equipmentName}</h3>
+                      <PastMonthLineChart machine={machine} weeks={dashboard.pastMonth.weeks} />
+                      <p className="muted">{machine.weeksIncluded} of 4 weeks had usable observations.</p>
+                    </div>
+                    <aside className="past-month-recommendation">
+                      <p className="eyebrow">Monthly grade</p>
+                      <span className={`grade-badge grade-${machine.grade.toLowerCase()}`}>{gradeText(machine.grade)}</span>
+                      <h3>{machine.recommendation}</h3>
+                      <p>
+                        Busiest band: {machine.peakTimeOfDay}, averaging{" "}
+                        {numberText(machine.peakAveragePoints)} of {numberText(machine.peakLimit)} points
+                        {" "}({Math.round((machine.peakAveragePoints / machine.peakLimit) * 100)}% of limit).
+                      </p>
+                      {machine.redFlag && (
+                        <p className="red-flag">
+                          RED FLAG: {machine.brokenCount} of {machine.numberOwned} units marked broken.
+                        </p>
+                      )}
+                    </aside>
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <section className="empty card">
+              <h2>No usable monthly data</h2>
+              <p>No machines had available observations in the four-week reporting window. Missing data and unavailable equipment are not graded Empty.</p>
+            </section>
+          )}
+        </section>
       )}
         </div>
       </div>

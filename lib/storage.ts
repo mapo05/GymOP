@@ -5,6 +5,7 @@ import type { GymUpload } from "./story1";
 
 export type GymSettings = {
   limits: Record<string, number>;
+  brokenMachines: Record<string, number>;
   placements: Record<string, { x: number; y: number }>;
   hasFloorPlan: boolean;
   events: { at: string; message: string; type?: string }[];
@@ -12,6 +13,7 @@ export type GymSettings = {
 
 const emptySettings = (): GymSettings => ({
   limits: {},
+  brokenMachines: {},
   placements: {},
   hasFloorPlan: false,
   events: [],
@@ -32,19 +34,22 @@ function safeGymName(name: string) {
 function useSupabaseStorage() {
   const hasUrl = Boolean(process.env.SUPABASE_URL);
   const hasKey = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY);
-  if (!hasUrl || !hasKey) {
+  if (hasUrl !== hasKey) {
     throw new Error(
-      "Supabase storage is required. Set both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the server environment.",
+      "Supabase storage requires both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the server environment.",
     );
   }
-  return true;
+  return hasUrl && hasKey;
 }
 
 function useBlobStorage() {
-  if (process.env.VERCEL && !process.env.BLOB_READ_WRITE_TOKEN && !useSupabaseStorage()) {
-    throw new Error("Vercel Blob storage is not configured.");
+  if (process.env.BLOB_READ_WRITE_TOKEN) return true;
+  if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+    throw new Error(
+      "Persistent server storage is not configured. Set Supabase credentials or BLOB_READ_WRITE_TOKEN.",
+    );
   }
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+  return false;
 }
 
 function supabaseConfig() {

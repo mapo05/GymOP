@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyBrokenMachineCounts,
+  buildPastMonthReport,
   calculateResults,
+  gradePoints,
   type AnalyticsOptions,
 } from "../lib/analytics";
 import type { UploadRow } from "../lib/story1";
@@ -33,7 +36,89 @@ const base: AnalyticsOptions = {
   today: "2026-11-18",
 };
 
+describe("utilization grades", () => {
+  it("uses the configured limit as the grade scale and includes the 15 percent Empty cutoff", () => {
+    expect(gradePoints(1.8, 12)).toBe("E");
+    expect(gradePoints(1.81, 12)).toBe("C");
+    expect(gradePoints(6, 12)).toBe("B");
+    expect(gradePoints(9, 12)).toBe("A");
+    expect(gradePoints(12, 12)).toBe("A");
+    expect(gradePoints(12.01, 12)).toBe("F");
+    expect(gradePoints(1, 0)).toBeNull();
+  });
+
+  it("builds a past-month trend using available weekly points and excludes unavailable machines", () => {
+    const weeks = ["2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16"];
+    const weeklyResults = {
+      "2026-10-26": calculateResults([
+        row("Treadmill", "Monday", "Early morning", 1, 15, 1, "2026-10-26"),
+      ], base),
+      "2026-11-02": calculateResults([
+        row("Treadmill", "Monday", "Early morning", 1, 30, 1, "2026-11-02"),
+      ], base),
+      "2026-11-09": [],
+      "2026-11-16": [],
+    };
+
+    const report = buildPastMonthReport(weeks, weeklyResults, { treadmill: 0 });
+    expect(report.machines[0]).toMatchObject({
+      equipmentName: "Treadmill",
+      grade: "E",
+      recommendation: "Empty",
+      weeksIncluded: 2,
+    });
+    expect(report.machines[0].series[0]).toMatchObject({
+      timeOfDay: "Early morning",
+      points: [1, 2, null, null],
+      averagePoints: 1.5,
+      grade: "E",
+    });
+
+    const unavailableResults = calculateResults([
+      { ...row("Bike", "Monday", "Early morning", 0, 0, 1), numberAvailable: 0 },
+    ], base);
+    const unavailableReport = buildPastMonthReport(
+      weeks,
+      { ...weeklyResults, "2026-11-16": unavailableResults },
+      {},
+    );
+    expect(unavailableReport.machines.some((machine) => machine.equipmentName === "Bike")).toBe(false);
+  });
+
+  it("adds the broken-equipment flag only to F-grade monthly recommendations", () => {
+    const weeks = ["2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07"];
+    const weeklyResults = {
+      "2026-11-16": calculateResults([
+        row("Squat Rack", "Monday", "Early morning", 91, 1820, 2, "2026-11-16"),
+      ], { ...base, today: "2026-12-08" }),
+      "2026-11-23": [],
+      "2026-11-30": [],
+      "2026-12-07": [],
+    };
+    const report = buildPastMonthReport(weeks, weeklyResults, { "squat rack": 1 });
+    expect(report.machines[0]).toMatchObject({
+      grade: "F",
+      recommendation: "Increase Capacity",
+      brokenCount: 1,
+      redFlag: true,
+    });
+  });
+});
+
 describe("congestion scores and recommendations", () => {
+  it("uses broken-machine settings to reduce only the latest week's scored availability", () => {
+    const rows = [
+      { ...row("Treadmill", "Monday", "Early morning", 90, 1800, 4, "2026-11-09"), numberAvailable: 4 },
+      { ...row("Treadmill", "Monday", "Early morning", 90, 1800, 4, "2026-11-16"), numberAvailable: 4 },
+    ];
+
+    const adjusted = applyBrokenMachineCounts(rows, { treadmill: 1 });
+    expect(adjusted.map((item) => item.numberAvailable)).toEqual([4, 3]);
+
+    const result = calculateResults(adjusted, { ...base, weekCount: 2 })[0];
+    expect(result).toMatchObject({ numberOwned: 4, numberAvailable: 3, points: 40 });
+  });
+
   it("uses the time band hours and treats exactly the limit as not backed up", () => {
     const results = calculateResults([
       row("Treadmill", "Monday", "Early morning", 90, 1800, 10),

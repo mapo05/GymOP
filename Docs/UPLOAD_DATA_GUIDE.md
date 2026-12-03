@@ -2,6 +2,12 @@
 
 GymOP accepts one CSV or XLSX upload for one gym and one reporting week. The spreadsheet contains aggregate equipment observations only; do not include member-level or personally identifying data.
 
+## Create a CSV in the app
+
+On the Upload Weekly Data page, choose **Create spreadsheet from my data** below the upload button. Select the Monday that starts the reporting week, add each machine type and its owned count, then enter people and total minutes for each day and time period. Leave both fields blank when an observation was not recorded; enter 0 in both when the observation was recorded and there was no use. Download the CSV, then upload it on the same page.
+
+The builder creates the required columns and assumes all owned machines are available and open. After uploading, broken machines can be marked in Results and Recommendations; this reduces available units in current scores. Availability recorded in the weekly spreadsheet is still used when it is lower. Past-month history continues to use the availability saved with each weekly upload.
+
 ## Required columns
 
 Use these column names (capitalization is flexible, but spelling/wording must match):

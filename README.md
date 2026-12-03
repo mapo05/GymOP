@@ -10,7 +10,7 @@ GymOP accepts weekly CSV/XLSX gym equipment observations, validates the data, ca
 4. Open <http://localhost:3000>.
 5. Enter a gym label and upload `test-upload-week.csv`.
 
-Local uploads and settings are saved under `.gymop-data`. Configure Supabase or Vercel Blob for hosted persistence; see the setup documents.
+In development, uploads, settings, and floor plans are saved under `.gymop-data` when no cloud storage is configured. Production deployments require Supabase or Vercel Blob; they never fall back to local disk. See [SUPABASE_SETUP.md](./SUPABASE_SETUP.md) for Supabase configuration.
 
 ## What the prototype does
 
@@ -29,7 +29,7 @@ Local uploads and settings are saved under `.gymop-data`. Configure Supabase or 
 
 ## Scoring
 
-The five time bands use 3, 3, 4, 3, and 3 hours respectively. Combined weekday/weekend results weight daily averages by 5:2. `total minutes` is aggregate person-minutes; minutes/person = total minutes ÷ total people. Points = (minutes/person ÷ 5) × people/hour ÷ machines available. A result is flagged only when points exceed the limit (default 12). The estimated additional capacity is a rule-based calculation, not a purchase order. It should be interpreted alongside maintenance and local conditions.
+The five time bands use 3, 3, 4, 3, and 3 hours respectively. Combined weekday/weekend results weight daily averages by 5:2. `total minutes` is aggregate person-minutes; minutes/person = total minutes ÷ total people. Points = (minutes/person ÷ 5) × people/hour ÷ machines available. A result is backed up only when points exceed the configured limit (default 12). Letter grades are relative to that limit: E (Empty) at 15% or less, C above 15% and below 50%, B from 50% to below 75%, A from 75% through 100%, and F above 100%. The Past Month Report charts weekly points for each time band across the four calendar weeks ending with the latest upload. The estimated additional capacity is a rule-based calculation, not a purchase order. It should be interpreted alongside maintenance and local conditions.
 
 The data does not measure queues, wait times, concurrency, or actual demand for a machine that was unavailable. These scores are decision support, not a claim about observed wait time.
 

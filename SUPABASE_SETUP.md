@@ -11,6 +11,17 @@ This creates:
 - `weekly_uploads`: one JSONB upload per gym and week
 - `gym_settings`: the existing limits, placements, floor-plan flag, and event history
 - a private `floor-plans` Storage bucket, accepting sanitized PNG images
+- the server-role database grants required by the app's Supabase REST requests
+
+If you already ran the migration before these grants were added, run this in the
+SQL Editor:
+
+```sql
+grant usage on schema public to service_role;
+grant select, insert, update, delete
+  on table public.gyms, public.weekly_uploads, public.gym_settings
+  to service_role;
+```
 
 ## 2. Configure the application environment
 
@@ -22,16 +33,18 @@ SUPABASE_SERVICE_ROLE_KEY=YOUR_SERVER_ONLY_SECRET_KEY
 ```
 
 Replace the placeholder values with:
-- `SUPABASE_URL`: the Project URL from Supabase Project Settings -> API
-- `SUPABASE_SERVICE_ROLE_KEY`: the server-only secret/service-role key from the API Keys page
+- `SUPABASE_URL`: the Project URL shown in the project's Connect dialog
+- `SUPABASE_SERVICE_ROLE_KEY`: the server-only `service_role` key from Project Settings -> API Keys -> Legacy API Keys
 
 Do not prefix either variable with `NEXT_PUBLIC_`. Never commit `.env.local`,
 paste the secret into Copilot, or expose it in client-side code. The existing
 `.gitignore` ignores `.env*`.
 
-Supabase is the required storage backend. The application refuses persistence
-operations when either variable is missing; it does not fall back to local
-files or Vercel Blob.
+When both variables are set, the app uses Supabase. In development, if neither
+Supabase variable is set, the app stores data locally under `.gymop-data`.
+Supplying only one Supabase variable is a configuration error. Production
+deployments do not fall back to local disk: configure Supabase or set
+`BLOB_READ_WRITE_TOKEN` for Vercel Blob storage.
 
 ## 3. Run and verify locally
 
@@ -60,7 +73,7 @@ authentication priority.
 
 ## 4. Persistence verification checklist
 
-Use a made-up gym name and test data only. Run this checklist after configuring environment variables in your local `.env.local` (never share the secret key).
+Use a made-up gym name and test data only. Run this checklist after configuring environment variables in your local `.env.local` (never share the secret key). Restart `npm run dev` after changing `.env.local`.
 
 - [ ] Upload a valid week; verify the upload is returned in the saved-week list.
 - [ ] Refresh/restart the app and verify the saved week and results remain available.

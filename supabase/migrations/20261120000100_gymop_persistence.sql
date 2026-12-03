@@ -27,13 +27,18 @@ create index if not exists weekly_uploads_gym_week_idx
 create table if not exists public.gym_settings (
   gym_id uuid primary key references public.gyms(id) on delete cascade,
   settings jsonb not null default
-    '{"limits": {}, "placements": {}, "hasFloorPlan": false, "events": []}'::jsonb,
+    '{"limits": {}, "brokenMachines": {}, "placements": {}, "hasFloorPlan": false, "events": []}'::jsonb,
   updated_at timestamptz not null default now()
 );
 
 alter table public.gyms enable row level security;
 alter table public.weekly_uploads enable row level security;
 alter table public.gym_settings enable row level security;
+
+grant usage on schema public to service_role;
+grant select, insert, update, delete
+  on table public.gyms, public.weekly_uploads, public.gym_settings
+  to service_role;
 
 -- No anon/authenticated policies are intentionally created. Browser clients
 -- cannot read or write these tables. The server-only service-role key bypasses

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { calculateResults } from "@/lib/analytics";
+import { applyBrokenMachineCounts, buildPastMonthReport, calculateResults } from "@/lib/analytics";
 import { normalizeEquipmentName } from "@/lib/story1";
 import { getGymSettings, listWeeks, normalizeGymName } from "@/lib/storage";
 
@@ -33,7 +33,20 @@ export async function GET(request: NextRequest) {
     const normalizedPlacements = Object.fromEntries(
       Object.entries(settings.placements).map(([name, value]) => [normalizeEquipmentName(name).toLowerCase(), value]),
     );
-    const results = calculateResults(rows, {
+    const latestOwned = new Map<string, number>();
+    for (const upload of uploads) {
+      for (const row of upload.rows) {
+        const key = normalizeEquipmentName(row.equipmentName).toLowerCase();
+        if (!latestOwned.has(key)) latestOwned.set(key, row.numberOwned);
+      }
+    }
+    const normalizedBrokenMachines = Object.fromEntries(
+      Object.entries(settings.brokenMachines ?? {}).map(([name, count]) => {
+        const key = normalizeEquipmentName(name).toLowerCase();
+        return [key, Math.min(count, latestOwned.get(key) ?? count)];
+      }),
+    );
+    const results = calculateResults(applyBrokenMachineCounts(rows, normalizedBrokenMachines), {
       weekendView,
       weekCount,
       limits: normalizedLimits,
@@ -42,6 +55,23 @@ export async function GET(request: NextRequest) {
     const sortedWeekStarts = [...new Set(uploads.map((upload) => upload.weekStartDate))]
       .sort((a, b) => b.localeCompare(a));
     const latestWeek = sortedWeekStarts[0] ?? null;
+    const pastMonthWeeks = latestWeek
+      ? Array.from({ length: 4 }, (_, index) => {
+          const date = new Date(`${latestWeek}T00:00:00Z`);
+          date.setUTCDate(date.getUTCDate() - (3 - index) * 7);
+          return date.toISOString().slice(0, 10);
+        })
+      : [];
+    const weeklyResults = Object.fromEntries(
+      pastMonthWeeks.map((week) => [
+        week,
+        calculateResults(
+          rows.filter((row) => row.weekStartDate === week),
+          { weekendView: "same", weekCount: 1, limits: normalizedLimits, today },
+        ),
+      ]),
+    );
+    const pastMonth = buildPastMonthReport(pastMonthWeeks, weeklyResults, normalizedBrokenMachines);
     const expectedWeekStarts: string[] = [];
     if (latestWeek) {
       const cursor = new Date(`${latestWeek}T00:00:00Z`);
@@ -64,7 +94,9 @@ export async function GET(request: NextRequest) {
       {
         results,
         limits: normalizedLimits,
+        brokenMachines: normalizedBrokenMachines,
         placements: normalizedPlacements,
+        pastMonth,
         hasFloorPlan: settings.hasFloorPlan,
         events: settings.events,
         weekStarts: sortedWeekStarts,

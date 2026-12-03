@@ -7,6 +7,8 @@ export type AnalyticsOptions = {
   today?: string;
 };
 
+export type Grade = "A" | "B" | "C" | "F" | "E";
+
 export type Result = {
   equipmentName: string;
   timeOfDay: string;
@@ -20,10 +22,38 @@ export type Result = {
   numberOwned: number;
   numberAvailable: number;
   status: "Backed up" | "Not backed up" | "Unavailable";
+  grade: Grade | null;
   rank: number | null;
   extraMachines: number | null;
   recommendation: string | null;
   isStale: boolean;
+};
+
+export type PastMonthSeries = {
+  timeOfDay: string;
+  points: (number | null)[];
+  averagePoints: number | null;
+  limit: number;
+  grade: Grade | null;
+};
+
+export type PastMonthMachine = {
+  equipmentName: string;
+  numberOwned: number;
+  brokenCount: number;
+  grade: Grade;
+  recommendation: "Normal Value" | "Increase Capacity" | "Empty";
+  peakTimeOfDay: string;
+  peakAveragePoints: number;
+  peakLimit: number;
+  weeksIncluded: number;
+  redFlag: boolean;
+  series: PastMonthSeries[];
+};
+
+export type PastMonthReport = {
+  weeks: string[];
+  machines: PastMonthMachine[];
 };
 
 type DailySummary = {
@@ -51,6 +81,34 @@ function machineKey(name: string) {
   return normalizeEquipmentName(name).toLowerCase();
 }
 
+export function applyBrokenMachineCounts(
+  rows: UploadRow[],
+  brokenMachines: Record<string, number>,
+): UploadRow[] {
+  if (!rows.length) return rows;
+
+  const latestWeek = rows.reduce(
+    (latest, row) => (row.weekStartDate > latest ? row.weekStartDate : latest),
+    rows[0].weekStartDate,
+  );
+  const brokenCounts = new Map(
+    Object.entries(brokenMachines).map(([name, count]) => [machineKey(name), Math.max(0, count)]),
+  );
+
+  return rows.map((row) => {
+    if (row.weekStartDate !== latestWeek) return row;
+    const brokenCount = brokenCounts.get(machineKey(row.equipmentName));
+    if (brokenCount === undefined) return row;
+
+    const recordedAvailable = Math.min(row.numberAvailable ?? row.numberOwned, row.numberOwned);
+    const availableAfterBreakdowns = Math.max(0, row.numberOwned - Math.min(brokenCount, row.numberOwned));
+    return {
+      ...row,
+      numberAvailable: Math.min(recordedAvailable, availableAfterBreakdowns),
+    };
+  });
+}
+
 function dayCount(value: DailySummary) {
   return Math.max(value.days.size, 1);
 }
@@ -63,6 +121,105 @@ function dateDifferenceDays(date: string, today: string) {
 
 function average(values: number[]) {
   return values.length ? values.reduce((total, value) => total + value, 0) / values.length : 0;
+}
+
+export function gradePoints(points: number, limit: number): Grade | null {
+  if (!Number.isFinite(points) || !Number.isFinite(limit) || limit <= 0) return null;
+  const utilization = points / limit;
+  if (utilization <= 0.15) return "E";
+  if (utilization < 0.5) return "C";
+  if (utilization < 0.75) return "B";
+  if (utilization <= 1) return "A";
+  return "F";
+}
+
+export function buildPastMonthReport(
+  weeks: string[],
+  weeklyResults: Record<string, Result[]>,
+  brokenMachines: Record<string, number>,
+): PastMonthReport {
+  const equipmentNames = new Map<string, string>();
+  for (const results of Object.values(weeklyResults)) {
+    for (const result of results) {
+      if (result.dayCategory === "same") {
+        equipmentNames.set(machineKey(result.equipmentName), result.equipmentName);
+      }
+    }
+  }
+
+  const machines: PastMonthMachine[] = [];
+  for (const [equipmentKey, equipmentName] of equipmentNames) {
+    const series: PastMonthSeries[] = TIME_NAMES.map((timeOfDay) => {
+      const results = weeks.map((week) =>
+        weeklyResults[week]?.find(
+          (result) =>
+            machineKey(result.equipmentName) === equipmentKey &&
+            result.timeOfDay === timeOfDay &&
+            result.dayCategory === "same",
+        ),
+      );
+      const points = results.map((result) =>
+        result && result.status !== "Unavailable" ? result.points : null,
+      );
+      const availablePoints = points.filter((value): value is number => value !== null);
+      const averagePoints = availablePoints.length ? average(availablePoints) : null;
+      const limit = results.find((result) => result)?.limit ?? 12;
+      return {
+        timeOfDay,
+        points,
+        averagePoints,
+        limit,
+        grade: averagePoints === null ? null : gradePoints(averagePoints, limit),
+      };
+    });
+
+    const usableSeries = series.filter(
+      (item): item is PastMonthSeries & { averagePoints: number; grade: Grade } =>
+        item.averagePoints !== null && item.grade !== null,
+    );
+    if (!usableSeries.length) continue;
+
+    const peakSeries = usableSeries.reduce((peak, item) =>
+      item.averagePoints / item.limit > peak.averagePoints / peak.limit ? item : peak,
+    );
+    const grade = peakSeries.grade;
+    const latestResult = [...weeks].reverse()
+      .flatMap((week) => weeklyResults[week] ?? [])
+      .find(
+        (result) =>
+          machineKey(result.equipmentName) === equipmentKey &&
+          result.dayCategory === "same",
+      );
+    const validWeeks = new Set(
+      weeks.filter((week) =>
+        (weeklyResults[week] ?? []).some(
+          (result) =>
+            machineKey(result.equipmentName) === equipmentKey &&
+            result.dayCategory === "same" &&
+            result.status !== "Unavailable",
+        ),
+      ),
+    );
+    const brokenCount = Math.max(0, brokenMachines[equipmentKey] ?? 0);
+
+    machines.push({
+      equipmentName,
+      numberOwned: latestResult?.numberOwned ?? 0,
+      brokenCount,
+      grade,
+      recommendation: grade === "F"
+        ? "Increase Capacity"
+        : grade === "E" ? "Empty" : "Normal Value",
+      peakTimeOfDay: peakSeries.timeOfDay,
+      peakAveragePoints: peakSeries.averagePoints,
+      peakLimit: peakSeries.limit,
+      weeksIncluded: validWeeks.size,
+      redFlag: grade === "F" && brokenCount > 0,
+      series,
+    });
+  }
+
+  return { weeks, machines: machines.sort((left, right) => left.equipmentName.localeCompare(right.equipmentName)) };
 }
 
 export function calculateResults(rows: UploadRow[], options: AnalyticsOptions): Result[] {
@@ -217,6 +374,7 @@ export function calculateResults(rows: UploadRow[], options: AnalyticsOptions): 
         numberOwned: owned,
         numberAvailable: available,
         status: unavailable ? "Unavailable" : backedUp ? "Backed up" : "Not backed up",
+        grade: unavailable ? null : gradePoints(points, limit),
         extraMachines,
         recommendation: backedUp
           ? `Review whether additional capacity or equipment availability needs adjustment for ${machineNames.get(equipmentKey) ?? equipmentKey} during ${timeNames.get(timeKey) ?? timeKey}${formattedCategory}.`

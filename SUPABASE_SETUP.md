@@ -1,88 +1,138 @@
-# Supabase setup for GymOP
+# Shared Supabase setup for GymOP
 
-## 1. Apply the database and storage migration
+GymOP uses one shared Supabase project for authenticated users, gym memberships,
+weekly uploads, settings, activity history, and private floor plans. Users sign
+in to GymOP with their own account; they do not enter Supabase project
+credentials. The application uses the project URL and publishable key with
+Supabase Auth, and database access is constrained by membership and Row Level
+Security (RLS). Do not configure or expose a service-role key to the application.
 
-In the Supabase Dashboard, open your GymOP project, then go to **SQL Editor**.
-Create a new query, paste the contents of
-`supabase/migrations/20261120000100_gymop_persistence.sql`, and run it.
+## 1. Configure the shared Supabase project
 
-This creates:
-- `gyms`: stable gym identifiers based on normalized gym names
-- `weekly_uploads`: one JSONB upload per gym and week
-- `gym_settings`: the existing limits, placements, floor-plan flag, and event history
-- a private `floor-plans` Storage bucket, accepting sanitized PNG images
-- the server-role database grants required by the app's Supabase REST requests
+Use the existing GymOP Supabase project. In **Project Settings → API** obtain
+the Project URL and publishable key (legacy projects may label the latter
+`anon`). These values are used by the app server for Supabase Auth and do not
+bypass RLS.
 
-If you already ran the migration before these grants were added, run this in the
-SQL Editor:
+In **Authentication → Providers**, enable email/password sign-in and disable
+public sign-ups. Configure the minimum password length to at least 12
+characters and review Supabase Auth's rate limits for the project's expected
+traffic. GymOP has no public registration or password-reset UI; a trusted
+operator creates accounts and assigns memberships.
 
-```sql
-grant usage on schema public to service_role;
-grant select, insert, update, delete
-  on table public.gyms, public.weekly_uploads, public.gym_settings
-  to service_role;
-```
+In **Authentication → URL Configuration**, set the production Site URL to the
+deployed GymOP origin and add local/deployment origins to the allowed redirect
+URLs as appropriate. Serve the deployed app only over HTTPS.
 
-## 2. Configure the application environment
+## 2. Apply migrations without changing existing data
 
-Create a `.env.local` file in the project root (there is no committed secrets template). Add:
+Apply migrations in order:
 
-```env
-SUPABASE_URL=https://YOUR-PROJECT.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=YOUR_SERVER_ONLY_SECRET_KEY
-```
+1. `supabase/migrations/20261120000100_gymop_persistence.sql` creates the
+   existing gyms, weekly uploads, settings, and private floor-plans bucket.
+   Apply it only if the existing persistence schema has not already been
+   installed.
+2. `supabase/migrations/20261210000100_secure_gym_memberships.sql` adds the
+   membership table and RLS/Storage policies. This is additive: it does not
+   assign memberships or delete existing gyms, uploads, settings, activity, or
+   floor-plan objects.
 
-Replace the placeholder values with:
-- `SUPABASE_URL`: the Project URL shown in the project's Connect dialog
-- `SUPABASE_SERVICE_ROLE_KEY`: the server-only `service_role` key from Project Settings -> API Keys -> Legacy API Keys
+Use your normal reviewed migration workflow (Supabase CLI or SQL Editor). Do
+not edit or re-run a migration that has already been applied as a way to
+change its schema. The original migration's comments describe the previous
+service-role integration; the new migration replaces that access model for the
+current app. The second migration is not considered deployed until it has been
+applied and verified in the shared project.
 
-Do not prefix either variable with `NEXT_PUBLIC_`. Never commit `.env.local`,
-paste the secret into Copilot, or expose it in client-side code. The existing
-`.gitignore` ignores `.env*`.
+## 3. Provision the first administrator and existing gyms
 
-When both variables are set, the app uses Supabase. In development, if neither
-Supabase variable is set, the app stores data locally under `.gymop-data`.
-Supplying only one Supabase variable is a configuration error. Production
-deployments do not fall back to local disk: configure Supabase or set
-`BLOB_READ_WRITE_TOKEN` for Vercel Blob storage.
+Only a trusted project operator should perform these steps:
 
-## 3. Run and verify locally
+1. In **Authentication → Users**, create the first user with the operator's
+   work email and a strong unique password. Confirm the account as required by
+   your organization's email policy. Do not share passwords in source control,
+   chat, or application logs.
+2. Find the existing gym's UUID in **Table Editor → gyms**. Do not use the gym
+   name as an authorization credential. Existing gyms have no memberships
+   until assigned.
+3. In **SQL Editor**, substitute the account email and exact gym UUID in this
+   statement, then run it as a trusted database operator:
 
-Install the existing locked dependencies with `npm ci`, then run:
-- `npm test`
-- `npm run build`
+   ```sql
+   insert into public.gym_memberships (gym_id, user_id, role)
+   select g.id, u.id, 'admin'
+   from public.gyms as g
+   join auth.users as u on lower(u.email) = lower('ADMIN_EMAIL')
+   where g.id = 'EXISTING_GYM_UUID'
+   on conflict (gym_id, user_id)
+   do update set role = excluded.role;
+   ```
 
-Start the application with `npm run dev`. Use made-up gym names and test data.
-Upload a week, reload the page, and confirm the saved week remains available.
-Also test a limit change, a machine placement, and a floor-plan upload/reload.
+4. Verify one membership row exists for the intended user and gym, then sign in
+   to GymOP. Repeat with `role = 'member'` for a read-only user or for each
+   additional authorized gym/user pair.
 
-## Important security limitation
+The application does not create gyms or memberships on sign-in, and ordinary
+users cannot insert or change membership rows. For a new gym, a trusted
+operator must first create its `gyms` row through an approved administrative
+process, then assign memberships. No endpoint currently supports this
+provisioning or gym lifecycle workflow.
 
-The current API routes accept a gym name supplied by the browser and do not
-authenticate a manager or prove gym membership. The service-role key bypasses
-Row Level Security. The migration deliberately creates no public RLS or Storage
-policies, but server routes using the service-role key can still access records
-for any gym name they are given.
+## 4. Local developer setup
 
-Therefore this persistence integration is a development/midpoint milestone,
-not a production-ready multi-gym security boundary. Do not store real gym data
-or deploy for untrusted users until server-side authentication and authorization
-derive the gym identity from a trusted session. That is the separate password/
-authentication priority.
+1. Use Node.js 20.9 or newer and `npm ci`.
+2. Copy `.env.example` to `.env.local`.
+3. Set only these app variables:
 
+   ```env
+   SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+   SUPABASE_PUBLISHABLE_KEY=YOUR-PROJECT-PUBLISHABLE-KEY
+   ```
 
-## 4. Persistence verification checklist
+4. Ask a trusted operator to create your Supabase Auth account and assign you
+   to the appropriate gym. Developers should not need a service-role key.
+5. Run `npm run dev`, open <http://localhost:3000>, and sign in.
 
-Use a made-up gym name and test data only. Run this checklist after configuring environment variables in your local `.env.local` (never share the secret key). Restart `npm run dev` after changing `.env.local`.
+Do not commit `.env.local`. Do not add a service-role key to `.env.example`,
+`.env.local`, CI, or deployment configuration. A developer without an
+authorized account and membership cannot use the app against shared data.
 
-- [ ] Upload a valid week; verify the upload is returned in the saved-week list.
-- [ ] Refresh/restart the app and verify the saved week and results remain available.
-- [ ] Upload the same week without choosing replacement; expect a duplicate-week confirmation.
-- [ ] Confirm replacement updates that week rather than creating a second record.
-- [ ] Change a limit; refresh and confirm it persists.
-- [ ] Upload a floor plan; refresh and confirm the image is retrievable.
-- [ ] Place a machine; refresh and confirm its position persists.
-- [ ] Try a bad file and confirm it is rejected without saving partial weekly data.
-- [ ] Confirm storage/API failures produce a clear error or partial-success warning.
+## 5. Deployment
 
-This checklist cannot be marked complete based on code review alone. It requires a live test against the configured Supabase project.
+1. Apply and verify both migrations in the shared Supabase project.
+2. Configure `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in the deployment
+   platform's server environment for production (and preview environments only
+   if those deployments should access the shared data).
+3. Configure the Supabase Auth Site URL/redirect allow-list and HTTPS.
+4. Deploy the application and verify sign-in, gym listing, authorized reads and
+   writes, cross-gym denial, and private floor-plan access with separate test
+   accounts.
+
+End users do not receive or enter either project setting; they use only their
+individual GymOP account. Never configure a service-role key in the application
+or rely on service-role access to bypass RLS.
+
+## 6. Verification and known gaps
+
+Automated application checks: `npm test`, `npx tsc --noEmit`, and
+`npm run build`. The SQL regression file
+`supabase/tests/gym_membership_rls.test.sql` requires a Supabase-compatible
+database test environment and must be run separately.
+
+Before release, verify the migration and policies against the actual Supabase
+project. The current implementation does not provide user invitations,
+password reset, membership management, gym creation/deletion, explicit
+idle-session expiry, or app-level sign-in throttling. Configure Supabase Auth
+password rules and rate limits, and review `Docs/requirements.md` and
+`Docs/SECURITY_SPEC.md` for unimplemented requirements. Do not infer that a
+local unit test proves hosted RLS or Storage behavior.
+
+Five-year upload cleanup currently runs when an admin reads uploads; member
+reads only hide expired rows. Configure and verify a trusted scheduled cleanup
+before relying on retention guarantees.
+
+The current dependency audit still reports two high and five moderate
+vulnerabilities in existing transitive spreadsheet/archive dependencies. The
+compatible audit update removed the critical finding; the remaining suggested
+automatic fix would force an ExcelJS downgrade and risk breaking XLSX support,
+so it was not applied. Resolve and re-audit this before release.

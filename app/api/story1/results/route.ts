@@ -1,19 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { applyBrokenMachineCounts, buildPastMonthReport, calculateResults } from "@/lib/analytics";
 import { normalizeEquipmentName } from "@/lib/story1";
-import { getGymSettings, listWeeks, normalizeGymName } from "@/lib/storage";
+import { requireGymAccess } from "@/lib/authz";
+import { getGymSettings, listWeeks } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
-  const gymName = request.nextUrl.searchParams.get("gymName")?.trim();
-  if (!gymName) {
-    return NextResponse.json({ error: "Enter your gym name to view results." }, { status: 400 });
-  }
+  const gymId = request.nextUrl.searchParams.get("gymId")?.trim() ?? "";
+  const authorization = await requireGymAccess(gymId, "read");
+  if (authorization.response) return authorization.response;
+  const { access } = authorization;
 
   try {
-    const gym = normalizeGymName(gymName);
-    const [storedUploads, settings] = await Promise.all([listWeeks(gym), getGymSettings(gym)]);
+    const [storedUploads, settings] = await Promise.all([
+      listWeeks(access.gymName, access),
+      getGymSettings(access.gymName, access),
+    ]);
     const today = new Date().toISOString().slice(0, 10);
     // Exclude future-dated legacy uploads from the entire results response,
     // including its week selector and missing-week calculations.
@@ -107,13 +110,13 @@ export async function GET(request: NextRequest) {
         weekCount,
         weekendView,
       },
-      { headers: { "Cache-Control": "no-store" } },
+      { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
     console.error("Could not load gym results.", error);
     return NextResponse.json(
       { error: "Results could not be loaded. Please try again or check the server storage." },
-      { status: 500, headers: { "Cache-Control": "no-store" } },
+      { status: 500, headers: { "Cache-Control": "private, no-store" } },
     );
   }
 }

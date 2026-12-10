@@ -1,6 +1,6 @@
 # Gym Equipment Congestion Grader: Security Specification
 
-No code is included. This describes desired security guarantees; they are not all implemented in the prototype. Assumption numbers (A1, A2, ...) refer to `requirements.md`. In particular, gym-manager authentication and server-side authorization are not implemented. See README before using hosted data.
+No code is included. This describes desired security guarantees; they are not all implemented. Assumption numbers (A1, A2, ...) refer to `requirements.md`. The original prototype status below is superseded where noted by the shared-Supabase implementation amendment at the end. See README and `SUPABASE_SETUP.md` before using hosted data.
 
 ## 1. What we are protecting
 
@@ -79,3 +79,35 @@ The activity history is an application audit log. GymOP does not record video or
 - **A1:** confirm each gym gets its own manager password.
 - **A2:** a single shared backend password cannot say who did what. Consider named operator accounts later.
 - No password-recovery feature is specified; an operator resets passwords (REQ-32).
+
+## 5. Shared-Supabase implementation amendment
+
+The current application uses individual Supabase Auth accounts rather than
+the original single backend password or gym-specific shared passwords.
+Authenticated users receive access only through a trusted operator-created
+`gym_memberships` row. Gym IDs are checked against that membership on every
+gym API route; unauthorized gyms return the same not-found response. Admin
+members can write, member accounts are read-only, and Postgres RLS plus private
+Storage policies enforce the same gym boundary. Public registration and
+user-controlled membership changes are not provided. The service-role key is
+not used by the app.
+
+This is an implementation status note, not a claim that every security
+requirement above is complete. Supabase project password minimums and Auth
+rate-limits require dashboard configuration. The app does not yet implement
+idle-session expiry, user invitations/password recovery, or trusted-operator
+gym lifecycle endpoints. The existing per-gym upload-rate check is retained.
+Requirements SEC-01, SEC-04–07, SEC-15, and SEC-27 should be reconciled with
+the individual-account model and tested before production release; in
+particular, sign-in success/failure audit events are not yet recorded. The
+project's hosted RLS and Storage policies still require live verification;
+unit tests do not prove deployed policy behavior. A dependency audit after
+compatible updates has no remaining critical finding but still reports two
+high and five moderate transitive vulnerabilities in the existing XLSX/archive
+dependency chain. Resolve these without downgrading or breaking XLSX support,
+then re-audit before release.
+
+The five-year upload deletion is request-driven rather than scheduled:
+authorized administrator reads remove expired rows, while member reads only
+filter them out. Configure and verify a trusted cleanup job before treating
+retention as guaranteed.

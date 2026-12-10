@@ -10,6 +10,8 @@ type UploadSummary = {
 };
 
 type Activity = { at: string; message: string };
+type GymOption = { id: string; display_name: string; role: "admin" | "member" };
+type SignedInUser = { id: string; email?: string };
 type DashboardData = {
   results: Result[];
   limits: Record<string, number>;
@@ -154,7 +156,13 @@ function PastMonthLineChart({ machine, weeks }: { machine: PastMonthMachine; wee
 }
 
 export default function Home() {
-  const [gymName, setGymName] = useState("");
+  const [gymId, setGymId] = useState("");
+  const [gyms, setGyms] = useState<GymOption[]>([]);
+  const [user, setUser] = useState<SignedInUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [floorPlanFile, setFloorPlanFile] = useState<File | null>(null);
   const [message, setMessage] = useState("");
@@ -183,6 +191,10 @@ export default function Home() {
   const [brokenMachinesError, setBrokenMachinesError] = useState("");
   const mapRef = useRef<HTMLDivElement>(null);
   const requestSequence = useRef(0);
+
+  const selectedGym = gyms.find((gym) => gym.id === gymId);
+  const isAdmin = selectedGym?.role === "admin";
+  const visibleTab = isAdmin ? tab : tab === "upload" ? "results" : tab;
 
   const currentResults = useMemo(
     () =>
@@ -214,9 +226,38 @@ export default function Home() {
   const unavailableResults = currentResults.filter((result) => result.status === "Unavailable");
   const staleResults = currentResults.filter((result) => result.isStale);
 
-  async function loadDashboard(name: string, mode = weekendView) {
+  async function loadAvailableGyms() {
+    setAuthLoading(true);
+    try {
+      const response = await fetch("/api/gyms", { cache: "no-store" });
+      if (response.status === 401) {
+        setUser(null);
+        setGyms([]);
+        setGymId("");
+        return;
+      }
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "Your gyms could not be loaded.");
+      const authorizedGyms = body.gyms as GymOption[];
+      setUser(body.user as SignedInUser);
+      setGyms(authorizedGyms);
+      setGymId((current) =>
+        authorizedGyms.some((gym) => gym.id === current) ? current : authorizedGyms[0]?.id ?? "",
+      );
+    } catch (loadError) {
+      setAuthError(loadError instanceof Error ? loadError.message : "Your gyms could not be loaded.");
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadAvailableGyms();
+  }, []);
+
+  async function loadDashboard(selectedGymId: string, mode = weekendView) {
     const requestId = ++requestSequence.current;
-    if (!name.trim()) {
+    if (!selectedGymId) {
       setDashboard(EMPTY_DASHBOARD);
       setUploads([]);
       setLoadingResults(false);
@@ -226,13 +267,13 @@ export default function Home() {
     setLoadingResults(true);
     try {
       const query = new URLSearchParams({
-        gymName: name.trim(),
+        gymId: selectedGymId,
         weekCount: "1",
         weekendView: mode,
       });
       const [resultResponse, uploadResponse] = await Promise.all([
         fetch(`/api/story1/results?${query}`),
-        fetch(`/api/story1/uploads?gymName=${encodeURIComponent(name.trim())}`),
+        fetch(`/api/story1/uploads?gymId=${encodeURIComponent(selectedGymId)}`),
       ]);
       const resultBody = await resultResponse.json();
       if (!resultResponse.ok) throw new Error(resultBody.error ?? "Results could not be loaded.");
@@ -251,11 +292,15 @@ export default function Home() {
 
   useEffect(() => {
     const timeout = window.setTimeout(
-      () => loadDashboard(gymName),
+      () => loadDashboard(gymId),
       250,
     );
     return () => window.clearTimeout(timeout);
-  }, [gymName, weekendView]);
+  }, [gymId, weekendView]);
+
+  useEffect(() => {
+    if (!isAdmin && tab === "upload") setTab("results");
+  }, [isAdmin, tab]);
 
   useEffect(() => {
     setLimitValues((values) => {
@@ -271,6 +316,43 @@ export default function Home() {
   async function submitUpload(event: FormEvent) {
     event.preventDefault();
     await uploadData(false);
+  }
+
+  async function signIn(event: FormEvent) {
+    event.preventDefault();
+    setAuthError("");
+    try {
+      const response = await fetch("/api/auth/sign-in", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "You could not be signed in.");
+      setPassword("");
+      await loadAvailableGyms();
+    } catch (signInError) {
+      setAuthError(signInError instanceof Error ? signInError.message : "You could not be signed in.");
+    }
+  }
+
+  async function signOut() {
+    setAuthError("");
+    try {
+      const response = await fetch("/api/auth/sign-out", { method: "POST" });
+      if (!response.ok) {
+        const body = await response.json();
+        throw new Error(body.error ?? "You could not be signed out.");
+      }
+      requestSequence.current += 1;
+      setUser(null);
+      setGyms([]);
+      setGymId("");
+      setDashboard(EMPTY_DASHBOARD);
+      setUploads([]);
+    } catch (signOutError) {
+      setAuthError(signOutError instanceof Error ? signOutError.message : "You could not be signed out.");
+    }
   }
 
   function selectWeeklyFile(selectedFile: File | null) {
@@ -335,8 +417,8 @@ export default function Home() {
     setUploadWarning("");
     setError("");
     setDuplicate(false);
-    if (!gymName.trim()) {
-      setError("Enter your gym name.");
+    if (!gymId) {
+      setError("Choose one of your authorized gyms.");
       return;
     }
     if (!file) {
@@ -346,7 +428,7 @@ export default function Home() {
 
     setBusy(true);
     const form = new FormData();
-    form.set("gymName", gymName);
+    form.set("gymId", gymId);
     form.set("file", file);
     if (replaceExisting) form.set("replace", "true");
 
@@ -362,7 +444,7 @@ export default function Home() {
         setMessage(data.message);
         setUploadWarnings(Array.isArray(data.warnings) ? data.warnings : []);
         setUploadWarning(typeof data.warning === "string" ? data.warning : "");
-        await loadDashboard(gymName);
+        await loadDashboard(gymId);
       }
     } catch {
       setError("The upload could not be completed. Please try again.");
@@ -383,12 +465,12 @@ export default function Home() {
       const response = await fetch("/api/story1/limit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gymName, equipmentName: name, limit }),
+        body: JSON.stringify({ gymId, equipmentName: name, limit }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       setLimitMessage(data.message);
-      await loadDashboard(gymName);
+      await loadDashboard(gymId);
     } catch (saveError) {
       setLimitError(saveError instanceof Error ? saveError.message : "The limit could not be saved.");
     }
@@ -420,12 +502,12 @@ export default function Home() {
       const response = await fetch("/api/story1/broken-machines", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gymName, equipmentName: name, brokenCount: count }),
+        body: JSON.stringify({ gymId, equipmentName: name, brokenCount: count }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       setBrokenMachinesMessage(data.message);
-      await loadDashboard(gymName);
+      await loadDashboard(gymId);
     } catch (saveError) {
       setBrokenMachinesError(
         saveError instanceof Error ? saveError.message : "The broken-machine count could not be saved.",
@@ -440,13 +522,13 @@ export default function Home() {
     setFloorMessage("");
     setFloorWarning("");
     setFloorError("");
-    if (!gymName.trim() || !floorPlanFile) {
-      setFloorError("Enter your gym name and choose a PNG or JPG floor plan.");
+    if (!gymId || !floorPlanFile) {
+      setFloorError("Choose one of your authorized gyms and a PNG or JPG floor plan.");
       return;
     }
     setBusy(true);
     const form = new FormData();
-    form.set("gymName", gymName);
+    form.set("gymId", gymId);
     form.set("file", floorPlanFile);
     try {
       const response = await fetch("/api/story1/floor-plan", { method: "POST", body: form });
@@ -454,7 +536,7 @@ export default function Home() {
       if (!response.ok) throw new Error(data.error);
       setFloorMessage(data.message);
       setFloorWarning(typeof data.warning === "string" ? data.warning : "");
-      await loadDashboard(gymName);
+      await loadDashboard(gymId);
     } catch (uploadError) {
       setFloorError(uploadError instanceof Error ? uploadError.message : "The floor plan could not be saved.");
     } finally {
@@ -471,16 +553,74 @@ export default function Home() {
       const response = await fetch("/api/story1/placement", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gymName, equipmentName: selectedMachine, x, y }),
+        body: JSON.stringify({ gymId, equipmentName: selectedMachine, x, y }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       setFloorMessage(data.message);
       setSelectedMachine("");
-      await loadDashboard(gymName);
+      await loadDashboard(gymId);
     } catch (placeError) {
       setFloorError(placeError instanceof Error ? placeError.message : "The machine position could not be saved.");
     }
+  }
+
+  if (authLoading) {
+    return (
+      <main>
+        <header className="topbar">
+          <div>
+            <img className="brand-logo" src="/gymop-logo.png" alt="GymOP" />
+            <h1>Gym Equipment Congestion Grader</h1>
+          </div>
+        </header>
+        <p role="status">Checking your sign-in...</p>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main>
+        <header className="topbar">
+          <div>
+            <img className="brand-logo" src="/gymop-logo.png" alt="GymOP" />
+            <h1>Gym Equipment Congestion Grader</h1>
+          </div>
+        </header>
+        <section className="card auth-card">
+          <p className="eyebrow">GymOP account</p>
+          <h2>Sign in</h2>
+          <p>Use the account provided by your GymOP administrator.</p>
+          <form className="stack" onSubmit={signIn}>
+            <div>
+              <label htmlFor="accountEmail">Email</label>
+              <input
+                id="accountEmail"
+                type="email"
+                autoComplete="username"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="accountPassword">Password</label>
+              <input
+                id="accountPassword"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </div>
+            {authError && <div className="error" role="alert">{authError}</div>}
+            <button type="submit">Sign in</button>
+          </form>
+        </section>
+      </main>
+    );
   }
 
   return (
@@ -490,21 +630,25 @@ export default function Home() {
           <img className="brand-logo" src="/gymop-logo.png" alt="GymOP" />
           <h1>Gym Equipment Congestion Grader</h1>
         </div>
+        <div className="account-controls">
+          <span>{user.email}</span>
+          <button className="secondary" type="button" onClick={signOut}>Sign out</button>
+        </div>
       </header>
 
       <div className="gym-name-row">
         <div className="privacy-notice" role="note">
-          A gym name is only a label, not a password. Anyone who knows it can view or change that gym&apos;s data.
+          Only gyms assigned to your signed-in account appear here. Your access is checked again for every request.
         </div>
         <div className="gym-picker">
-          <label htmlFor="gymName">Gym name</label>
-          <input
-            id="gymName"
-            value={gymName}
+          <label htmlFor="gymId">Gym</label>
+          <select
+            id="gymId"
+            value={gymId}
             onChange={(event) => {
               requestSequence.current += 1;
               setLoadingResults(false);
-              setGymName(event.target.value);
+              setGymId(event.target.value);
               setDashboard(EMPTY_DASHBOARD);
               setUploads([]);
               setMessage("");
@@ -512,26 +656,37 @@ export default function Home() {
               setUploadWarning("");
               setError("");
             }}
-            placeholder="Gym A"
-            autoComplete="organization"
-          />
+            disabled={!gyms.length}
+          >
+            <option value="">{gyms.length ? "Choose a gym" : "No gyms assigned"}</option>
+            {gyms.map((gym) => <option key={gym.id} value={gym.id}>{gym.display_name}</option>)}
+          </select>
         </div>
       </div>
 
       <div className="dashboard-layout">
         <nav className="tabs" aria-label="Main sections">
-          <button className={tab === "upload" ? "active" : ""} onClick={() => setTab("upload")}>
-            Upload Weekly Data
-          </button>
-          <button className={tab === "results" ? "active" : ""} onClick={() => setTab("results")}>
+          {isAdmin && (
+            <button className={visibleTab === "upload" ? "active" : ""} onClick={() => setTab("upload")}>
+              Upload Weekly Data
+            </button>
+          )}
+          <button className={visibleTab === "results" ? "active" : ""} onClick={() => setTab("results")}>
             Results and Recommendations
           </button>
-          <button className={tab === "past-month" ? "active" : ""} onClick={() => setTab("past-month")}>
+          <button className={visibleTab === "past-month" ? "active" : ""} onClick={() => setTab("past-month")}>
             Past Month Report
           </button>
         </nav>
 
         <div className="dashboard-content">
+      {authError && <div className="error" role="alert">{authError}</div>}
+      {user && gyms.length === 0 && (
+        <section className="empty card">
+          <h2>No gym access assigned</h2>
+          <p>Ask a GymOP administrator to assign your account to a gym.</p>
+        </section>
+      )}
       {error && <div className="error" role="alert">{error}</div>}
       {staleResults.length > 0 && (
         <div className="warning" role="status">
@@ -539,7 +694,7 @@ export default function Home() {
         </div>
       )}
 
-      {tab === "upload" ? (
+      {visibleTab === "upload" ? (
         <div className="grid-two">
           <section className="card">
             <p className="eyebrow">Story 1</p>
@@ -637,7 +792,7 @@ export default function Home() {
             {floorError && <div className="error" role="alert">{floorError}</div>}
           </section>
         </div>
-      ) : tab === "results" ? (
+      ) : visibleTab === "results" ? (
         <>
           <section className="controls card">
             <div className="control">
@@ -688,7 +843,7 @@ export default function Home() {
               <p>{dashboard.weekStarts.length
                 ? "The selected period contains only closed or unavailable observations. Upload or select another week to calculate utilization."
                 : "Upload a valid weekly spreadsheet to see machine scores and recommendations."}</p>
-              <button onClick={() => setTab("upload")}>Go to upload</button>
+              {isAdmin && <button onClick={() => setTab("upload")}>Go to upload</button>}
             </section>
           ) : (
             <>
@@ -783,6 +938,7 @@ export default function Home() {
               </section>
 
               <section className="grid-two">
+                {isAdmin && (
                 <section className="card">
                   <p className="eyebrow limit-section-eyebrow">Machine limits</p>
                   <h2 className="limit-section-title">Manage limits to accurately display busy machines</h2>
@@ -873,6 +1029,7 @@ export default function Home() {
                   {brokenMachinesMessage && <div className="success" role="status">{brokenMachinesMessage}</div>}
                   {brokenMachinesError && <div className="error" role="alert">{brokenMachinesError}</div>}
                 </section>
+                )}
 
                 <section className="card">
                   <p className="eyebrow">Activity</p>
@@ -896,7 +1053,9 @@ export default function Home() {
                     <p className="eyebrow">Floor plan</p>
                     <h2>Machine locations</h2>
                   </div>
-                  <button className="secondary" onClick={() => setTab("upload")}>Upload or replace floor plan</button>
+                  {isAdmin && (
+                    <button className="secondary" onClick={() => setTab("upload")}>Upload or replace floor plan</button>
+                  )}
                 </div>
                 {!dashboard.hasFloorPlan ? (
                   <div className="empty-inline">
@@ -906,7 +1065,7 @@ export default function Home() {
                 ) : (
                   <>
                     <p>Select a machine, then click where it belongs on the floor plan. Status is shown with text and color.</p>
-                    {machineNames.length > 0 && (
+                    {isAdmin && machineNames.length > 0 && (
                       <div className="placement-controls">
                         <label htmlFor="machineToPlace">Machine to place</label>
                         <select
@@ -924,12 +1083,12 @@ export default function Home() {
                       <div
                         className={`floor-plan ${selectedMachine ? "can-place" : ""}`}
                         ref={mapRef}
-                        onClick={placeSelectedMachine}
+                        onClick={isAdmin ? placeSelectedMachine : undefined}
                         role={selectedMachine ? "button" : undefined}
-                        tabIndex={selectedMachine ? 0 : undefined}
+                        tabIndex={selectedMachine && isAdmin ? 0 : undefined}
                       >
                         {/* The image is served through the app so the storage address stays private. */}
-                        <img src={`/api/story1/floor-plan?gymName=${encodeURIComponent(gymName)}`} alt="Gym floor plan" />
+                        <img src={`/api/story1/floor-plan?gymId=${encodeURIComponent(gymId)}`} alt="Gym floor plan" />
                         {mapResults.map((result) => {
                           const position = dashboard.placements[machineKey(result.equipmentName)];
                           if (!position) return null;
@@ -992,10 +1151,10 @@ export default function Home() {
               </p>
             )}
           </section>
-          {!gymName.trim() ? (
+          {!gymId ? (
             <section className="empty card">
-              <h2>Enter a gym name</h2>
-              <p>Enter the gym name above to view its past month report.</p>
+              <h2>Choose a gym</h2>
+              <p>Select one of your authorized gyms above to view its past month report.</p>
             </section>
           ) : loadingResults ? (
             <p className="muted">Loading the past month report...</p>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeEquipmentName } from "@/lib/story1";
-import { getGymSettings, listWeeks, normalizeGymName, saveGymSettings } from "@/lib/storage";
+import { requireGymAccess } from "@/lib/authz";
+import { getGymSettings, listWeeks, saveGymSettings } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -11,11 +12,11 @@ export async function POST(request: NextRequest) {
   }
 
   const input = body as Record<string, unknown>;
-  const gymName = typeof input.gymName === "string" ? input.gymName.trim() : "";
+  const gymId = typeof input.gymId === "string" ? input.gymId.trim() : "";
   const equipmentName = typeof input.equipmentName === "string" ? input.equipmentName.trim() : "";
   const brokenCount = input.brokenCount;
   if (
-    !gymName ||
+    !gymId ||
     !equipmentName ||
     typeof brokenCount !== "number" ||
     !Number.isInteger(brokenCount) ||
@@ -24,10 +25,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Enter a non-negative whole-number broken-machine count." }, { status: 400 });
   }
 
+  const authorization = await requireGymAccess(gymId, "write");
+  if (authorization.response) return authorization.response;
+  const { access } = authorization;
   try {
-    const gym = normalizeGymName(gymName);
     const equipmentKey = normalizeEquipmentName(equipmentName).toLowerCase();
-    const uploads = await listWeeks(gym);
+    const uploads = await listWeeks(access.gymName, access);
     const latestMatchingRow = uploads
       .flatMap((upload) => upload.rows)
       .find((row) => normalizeEquipmentName(row.equipmentName).toLowerCase() === equipmentKey);
@@ -42,15 +45,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const settings = await getGymSettings(gym);
+    const settings = await getGymSettings(access.gymName, access);
     settings.brokenMachines[equipmentKey] = brokenCount;
     settings.events.unshift({
       at: new Date().toISOString(),
       type: "broken-machines",
+      actorId: access.user.id,
       message: `Set broken ${equipmentName} units to ${brokenCount} of ${latestMatchingRow.numberOwned}.`,
     });
     settings.events = settings.events.slice(0, 200);
-    await saveGymSettings(gym, settings);
+    await saveGymSettings(access.gymName, settings, access);
     return NextResponse.json({ message: `Saved ${brokenCount} broken ${equipmentName} unit${brokenCount === 1 ? "" : "s"}.` });
   } catch (error) {
     console.error("Could not save the broken-machine count.", error);

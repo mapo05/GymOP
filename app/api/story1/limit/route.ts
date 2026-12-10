@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeEquipmentName } from "@/lib/story1";
-import { getGymSettings, normalizeGymName, saveGymSettings } from "@/lib/storage";
+import { requireGymAccess } from "@/lib/authz";
+import { getGymSettings, saveGymSettings } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -11,24 +12,27 @@ export async function POST(request: NextRequest) {
   }
 
   const input = body as Record<string, unknown>;
-  const gymName = typeof input.gymName === "string" ? input.gymName.trim() : "";
+  const gymId = typeof input.gymId === "string" ? input.gymId.trim() : "";
   const equipmentName = typeof input.equipmentName === "string" ? input.equipmentName.trim() : "";
   const limit = input.limit;
-  if (!gymName || !equipmentName || typeof limit !== "number" || !Number.isFinite(limit) || limit <= 0) {
+  if (!gymId || !equipmentName || typeof limit !== "number" || !Number.isFinite(limit) || limit <= 0) {
     return NextResponse.json({ error: "Enter a gym, equipment name, and a limit above 0." }, { status: 400 });
   }
 
+  const authorization = await requireGymAccess(gymId, "write");
+  if (authorization.response) return authorization.response;
+  const { access } = authorization;
   try {
-    const gym = normalizeGymName(gymName);
-    const settings = await getGymSettings(gym);
+    const settings = await getGymSettings(access.gymName, access);
     settings.limits[normalizeEquipmentName(equipmentName).toLowerCase()] = limit;
     settings.events.unshift({
       at: new Date().toISOString(),
       type: "limit",
+      actorId: access.user.id,
       message: `Changed the congestion limit for ${equipmentName} to ${limit}.`,
     });
     settings.events = settings.events.slice(0, 200);
-    await saveGymSettings(gym, settings);
+    await saveGymSettings(access.gymName, settings, access);
     return NextResponse.json({ message: `The limit for ${equipmentName} is now ${limit}.` });
   } catch (error) {
     console.error("Could not save a machine limit.", error);

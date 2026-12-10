@@ -35,6 +35,17 @@ The peer review's Test 04 assumes `total minutes` is machine clock-occupancy min
 
 The source peer-review PDF reports that its 26 packaged tests passed and that the reviewers did not click through browser screens or test hosted storage. This reconciliation does not replace running those tests, a browser walkthrough, a production build, or live Supabase checks.
 
+## Later shared-Supabase authentication update
+
+The original security limitation recorded in the historical update below has
+since been addressed in the current implementation: users authenticate
+individually, gym access is assigned through trusted membership rows, and API,
+database RLS, and private Storage authorization enforce gym boundaries. See
+`Docs/requirements.md` and `Docs/SECURITY_SPEC.md` for the precise role model
+and remaining gaps. Live hosted Supabase verification is still required; this
+change does not certify the hosted project or complete the original operator
+gym lifecycle requirements.
+
 
 ### Additional second-pass check
 

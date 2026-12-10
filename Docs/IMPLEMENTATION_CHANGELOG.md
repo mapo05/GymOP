@@ -2,6 +2,8 @@
 
 Changes were made against the uploaded project ZIP. The current GitHub branch was not fetched or verified; compare/apply these changes carefully if the repository has newer edits.
 
+> **Later implementation note:** The shared-Supabase authentication work described below is newer than the update summarized in this file. The earlier security status and verification limitations remain historical context; see the latest security amendment and current test results in the project documentation and repository.
+
 ## Peer-review regression fixes
 
 - Reporting weeks must begin Monday and cannot be future-dated.
@@ -45,3 +47,11 @@ Changes were made against the uploaded project ZIP. The current GitHub branch wa
 - Results calculations and the results API now independently exclude future-dated legacy uploads, even if they bypassed current upload validation. Such stored uploads are surfaced as data warnings instead of anchoring the selected reporting window.
 - Added a regression test for future-dated legacy rows.
 - This is a defensive check against old data, schema drift, and bypassed validation; it does not replace upload validation.
+
+## Shared-Supabase authentication implementation
+
+- Added individual Supabase Auth sign-in/sign-out, authorized gym listing, admin/member memberships, per-route session and role checks, scoped Supabase storage access, RLS, and private floor-plan Storage policies.
+- Added the additive migration `20261210000100_secure_gym_memberships.sql`; it does not assign existing users or delete existing data. The first gym administrator and memberships require trusted operator provisioning.
+- Kept existing CSV/XLSX processing, week replacement, analytics, settings, activity, broken-equipment, placement, and floor-plan flows behind the authorization boundary.
+- Supersedes the earlier "authentication/authorization is not implemented" and service-role-key status above. The app expects the project URL and publishable key, not the service-role key.
+- Automated application tests and live Supabase verification are separate: the latter still requires applying the migration and testing the actual project's RLS and Storage policies.

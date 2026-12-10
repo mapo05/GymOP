@@ -5,12 +5,12 @@ GymOP accepts weekly CSV/XLSX gym equipment observations, validates the data, ca
 ## Run locally
 
 1. Use Node.js 20.9 or newer.
-2. In the project folder, run `npm ci` (uses the committed lockfile).
-3. Run `npm run dev`.
-4. Open <http://localhost:3000>.
-5. Enter a gym label and upload `test-upload-week.csv`.
+2. Follow [SUPABASE_SETUP.md](./SUPABASE_SETUP.md) to configure the shared Supabase project and create an authorized user.
+3. Copy `.env.example` to `.env.local` and set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. These identify the project and are not the service-role secret.
+4. Run `npm ci`, then `npm run dev`.
+5. Open <http://localhost:3000> and sign in with the account provisioned for you.
 
-In development, uploads, settings, and floor plans are saved under `.gymop-data` when no cloud storage is configured. Production deployments require Supabase or Vercel Blob; they never fall back to local disk. See [SUPABASE_SETUP.md](./SUPABASE_SETUP.md) for Supabase configuration.
+GymOP uses the shared Supabase project for authenticated persistence. There is no unauthenticated local demo mode; a developer needs a Supabase user with a gym membership to use the application. Do not copy or request the service-role key for normal development.
 
 ## What the prototype does
 
@@ -33,12 +33,15 @@ The five time bands use 3, 3, 4, 3, and 3 hours respectively. Combined weekday/w
 
 The data does not measure queues, wait times, concurrency, or actual demand for a machine that was unavailable. These scores are decision support, not a claim about observed wait time.
 
-## Limitations and security
+## Authentication and security
 
 - Data are manually collected or simulated; no video, camera, or computer-vision functionality is part of the current workflow.
 - The schema does not capture exact queue lengths, wait times, or all contextual factors. Closures and unavailable equipment can be marked, but the observations still need to be supplied by the manager.
-- A gym name is only a label, not authentication. Anyone who knows a gym name can view or change that gym's data. The API currently has no manager sign-in or server-side authorization. Do not use real/member data or deploy for untrusted users without implementing and testing authentication/authorization.
-- Supabase persistence is implemented, but live end-to-end verification must be performed in the configured project.
+- Users sign in with individual Supabase Auth accounts. A trusted operator must assign a `gym_memberships` row; knowing a gym name or ID alone does not grant access.
+- Gym `admin` members can read and change their gym's data. `member` accounts are read-only. API routes verify the session and membership, and database RLS policies enforce the same boundary. Public sign-up is not provided.
+- GymOP does not implement operator workflows for creating/deleting gyms, resetting user passwords, membership self-service, or invitation delivery. These remain trusted-operator tasks and product gaps.
+- Authentication hardening such as application-level sign-in throttling and idle-session expiry is not implemented here. Configure Supabase Auth password and rate limits and review the remaining requirements in [Docs/SECURITY_SPEC.md](./Docs/SECURITY_SPEC.md) before production use.
+- Live migration, RLS, Storage-policy, and deployed end-to-end verification must be completed in the configured Supabase project before release.
 
 ## Checks
 
@@ -47,4 +50,4 @@ The data does not measure queues, wait times, concurrency, or actual demand for 
 
 ## Supabase
 
-See `SUPABASE_SETUP.md`. Keep credentials server-only; never commit `.env.local` or expose the service-role key in browser code.
+See [SUPABASE_SETUP.md](./SUPABASE_SETUP.md) for shared-project configuration, local setup, first-admin provisioning, and deployment. The app requires only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; never add `SUPABASE_SERVICE_ROLE_KEY` to app environments, source, documentation, or logs.

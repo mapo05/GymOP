@@ -13,7 +13,7 @@ beforeEach(async () => {
   process.chdir(testDirectory);
   vi.stubEnv("NODE_ENV", "development");
   vi.stubEnv("SUPABASE_URL", "");
-  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+  vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "");
   vi.stubEnv("BLOB_READ_WRITE_TOKEN", "");
   vi.stubEnv("VERCEL", "");
 });
@@ -39,12 +39,18 @@ describe("storage backends", () => {
     await expect(getGymSettings("Test Gym")).resolves.toEqual(settings);
   });
 
-  it("requires both Supabase settings if either is provided", async () => {
+  it("does not make unscoped Supabase requests when only the project URL is configured", async () => {
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
 
-    await expect(getGymSettings("Test Gym")).rejects.toThrow(
-      "requires both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY",
-    );
+    const settings = {
+      limits: { treadmill: 10 },
+      brokenMachines: {},
+      placements: {},
+      hasFloorPlan: false,
+      events: [],
+    };
+    await saveGymSettings("Test Gym", settings);
+    await expect(getGymSettings("Test Gym")).resolves.toEqual(settings);
   });
 
   it("does not use local files as a production fallback", async () => {

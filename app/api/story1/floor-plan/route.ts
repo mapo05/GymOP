@@ -1,20 +1,23 @@
 import sharp from "sharp";
 import { NextRequest, NextResponse } from "next/server";
-import { getFloorPlan, getGymSettings, normalizeGymName, saveFloorPlan, saveGymSettings } from "@/lib/storage";
+import { requireGymAccess } from "@/lib/authz";
+import { getFloorPlan, getGymSettings, saveFloorPlan, saveGymSettings } from "@/lib/storage";
 import { uploadLimitReached } from "@/lib/upload-limit";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
-  const gymName = request.nextUrl.searchParams.get("gymName")?.trim();
-  if (!gymName) return NextResponse.json({ error: "Enter your gym name." }, { status: 400 });
+  const gymId = request.nextUrl.searchParams.get("gymId")?.trim() ?? "";
+  const authorization = await requireGymAccess(gymId, "read");
+  if (authorization.response) return authorization.response;
+  const { access } = authorization;
   try {
-    const image = await getFloorPlan(normalizeGymName(gymName));
+    const image = await getFloorPlan(access.gymName, access);
     if (!image) return NextResponse.json({ error: "No floor plan has been uploaded yet." }, { status: 404 });
     return new Response(new Uint8Array(image), {
       headers: {
         "Content-Type": "image/png",
-        "Cache-Control": "no-store",
+        "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
       },
     });
@@ -25,22 +28,26 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  let gymName = "";
+  let gymId = "";
   let file: File | null = null;
   try {
     const form = await request.formData();
-    gymName = String(form.get("gymName") ?? "").trim();
+    gymId = String(form.get("gymId") ?? "").trim();
     const candidate = form.get("file");
     file = candidate instanceof File ? candidate : null;
   } catch {
     return NextResponse.json({ error: "Choose a PNG or JPG floor-plan image." }, { status: 400 });
   }
-  if (!gymName || !file) {
-    return NextResponse.json({ error: "Enter your gym name and choose a PNG or JPG floor-plan image." }, { status: 400 });
+  if (!gymId || !file) {
+    return NextResponse.json({ error: "Choose a gym and a PNG or JPG floor-plan image." }, { status: 400 });
   }
   if (file.size > 10 * 1024 * 1024) {
     return NextResponse.json({ error: "The image is larger than 10 MB. Choose a smaller image." }, { status: 400 });
   }
+
+  const authorization = await requireGymAccess(gymId, "write");
+  if (authorization.response) return authorization.response;
+  const { access } = authorization;
 
   let sanitized: Buffer;
   try {
@@ -64,20 +71,24 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const gym = normalizeGymName(gymName);
-    const settings = await getGymSettings(gym);
+    const settings = await getGymSettings(access.gymName, access);
     if (uploadLimitReached(settings.events)) {
       return NextResponse.json(
         { error: "This gym has reached 10 uploads in the last hour. Please wait and try again." },
         { status: 429 },
       );
     }
-    await saveFloorPlan(gym, sanitized);
+    await saveFloorPlan(access.gymName, sanitized, access);
     settings.hasFloorPlan = true;
-    settings.events.unshift({ at: new Date().toISOString(), type: "upload", message: "Uploaded a floor plan." });
+    settings.events.unshift({
+      at: new Date().toISOString(),
+      type: "upload",
+      actorId: access.user.id,
+      message: "Uploaded a floor plan.",
+    });
     settings.events = settings.events.slice(0, 200);
     try {
-      await saveGymSettings(gym, settings);
+      await saveGymSettings(access.gymName, settings, access);
       return NextResponse.json({ message: "Your floor plan was saved." });
     } catch (settingsError) {
       console.error("The floor-plan image was saved, but its settings record could not be updated.", settingsError);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeEquipmentName } from "@/lib/story1";
-import { getGymSettings, normalizeGymName, saveGymSettings } from "@/lib/storage";
+import { requireGymAccess } from "@/lib/authz";
+import { getGymSettings, saveGymSettings } from "@/lib/storage";
 
 export const runtime = "nodejs";
 
@@ -11,12 +12,12 @@ export async function POST(request: NextRequest) {
   }
 
   const input = body as Record<string, unknown>;
-  const gymName = typeof input.gymName === "string" ? input.gymName.trim() : "";
+  const gymId = typeof input.gymId === "string" ? input.gymId.trim() : "";
   const equipmentName = typeof input.equipmentName === "string" ? input.equipmentName.trim() : "";
   const x = input.x;
   const y = input.y;
   if (
-    !gymName ||
+    !gymId ||
     !equipmentName ||
     typeof x !== "number" ||
     typeof y !== "number" ||
@@ -30,17 +31,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Choose a position within the floor plan." }, { status: 400 });
   }
 
+  const authorization = await requireGymAccess(gymId, "write");
+  if (authorization.response) return authorization.response;
+  const { access } = authorization;
   try {
-    const gym = normalizeGymName(gymName);
-    const settings = await getGymSettings(gym);
+    const settings = await getGymSettings(access.gymName, access);
     settings.placements[normalizeEquipmentName(equipmentName).toLowerCase()] = { x, y };
     settings.events.unshift({
       at: new Date().toISOString(),
       type: "placement",
+      actorId: access.user.id,
       message: `Placed ${equipmentName} on the floor plan.`,
     });
     settings.events = settings.events.slice(0, 200);
-    await saveGymSettings(gym, settings);
+    await saveGymSettings(access.gymName, settings, access);
     return NextResponse.json({ message: `${equipmentName} was placed on the floor plan.` });
   } catch (error) {
     console.error("Could not save a floor-plan position.", error);

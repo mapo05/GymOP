@@ -2,6 +2,7 @@ node_modules
 .next
 *.tsbuildinfo
 .env*
+!.env.example
 .gymop-data
 npm-debug.log*
 .DS_Store

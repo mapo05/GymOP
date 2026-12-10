@@ -2,6 +2,12 @@
 
 No code is included in this document. It describes what the system must do.
 
+> **Implementation amendment:** The security and account model below includes
+> original prototype assumptions. The shared-Supabase implementation amendment
+> at the end records the current individual-account and gym-membership model,
+> and explicitly lists requirements that remain outstanding. Historical
+> assumptions and REQ-31–33 are retained rather than silently removed.
+
 ## 1. Who uses it
 
 | Person | What they do |
@@ -103,7 +109,7 @@ EARS patterns used: *ubiquitous* ("The system shall"), *event* ("When"), *state*
 
 ## 5. Current prototype notes (implementation status)
 
-This requirements document describes the intended product; several security stories are not implemented in the current course prototype. In particular, gym-name access is not authentication, manager/operator sessions are not implemented, and service-role storage routes do not enforce gym ownership. Do not treat this prototype as production-secure.
+This requirements document describes the intended product. See the shared-Supabase implementation amendment below for the current authentication and authorization implementation and its remaining gaps. This section's original prototype note about gym-name access and service-role storage describes the pre-authentication implementation, not the current intended access model.
 
 Current data conventions: reporting weeks start Monday; weekdays are Monday–Friday and weekends Saturday–Sunday; combined weekday/weekend averages use 5:2 weighting. `total minutes` means aggregate person-minutes. Optional `closed` observations are excluded from scoring; optional `number available` can vary by day and is used in the score. A selected 1-, 4-, or 12-week view is a calendar window relative to the latest uploaded week, and gaps are surfaced rather than treated as zero. The prototype does not collect queue lengths or wait times and is not authenticated; see README limitations.
 
@@ -122,3 +128,41 @@ The system will **not**:
 - Let a manager change the five time-of-day hours.
 - Detect where machines are on a floor plan automatically.
 - Provide individual named accounts for the backend (see A2).
+
+## 7. Shared-Supabase implementation amendment
+
+This amendment records the requested multi-user shared-database behavior while
+preserving the preceding product requirements and roadmap:
+
+- Each user signs in with an individual Supabase Auth email/password account.
+  The deployed application supplies its Supabase project URL and publishable
+  key; end users do not provide Supabase project credentials.
+- `gym_memberships` maps an Auth user to a specific gym with an `admin` or
+  `member` role. Membership assignment is a trusted-operator task. A gym name
+  or a caller-supplied gym ID alone grants no access.
+- Admins can read and write gym data; members can read only. API routes verify
+  the signed-in user and membership, and database RLS/private Storage policies
+  independently enforce gym boundaries. Users cannot grant themselves
+  memberships.
+- No migration auto-assigns users to gyms or removes existing data. Operators
+  must map authorized accounts to existing gym UUIDs.
+- The original A2 shared backend password is superseded for application
+  sign-in; named Auth accounts provide actor identity. The old password-based
+  operator requirements are not implemented by replacing this model with a
+  shared password.
+- The original non-goal of individual named backend accounts is superseded for
+  GymOP application users. The deployed application uses individual user
+  accounts; this does not add a separate backend-operator role or self-service
+  account administration.
+- REQ-31–33 (operator gym creation, password reset, and confirmed gym/data
+  deletion) remain outstanding. Their administrative equivalents need an
+  explicitly designed trusted-operator workflow; no public endpoint or
+  self-service membership mutation is introduced.
+- Supabase dashboard configuration and local/deployment setup are described
+  in `SUPABASE_SETUP.md`. Password policy and Auth-provider rate limits must
+  be configured in Supabase; explicit inactivity expiry, account recovery,
+  user invitations, and operator lifecycle tooling remain open requirements.
+- The five-year upload cleanup remains request-driven: an authorized admin
+  read removes expired upload rows, while a member read only filters them from
+  results. There is no scheduled purge, so production must add/verify a trusted
+  cleanup schedule before claiming REQ-07 is fully met.

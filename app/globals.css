@@ -38,6 +38,8 @@ p { line-height: 1.55; }
   gap: 24px;
   margin-bottom: 22px;
 }
+.account-controls { display: flex; align-items: center; gap: 12px; }
+.auth-card { width: min(520px, 100%); margin: 32px auto; }
 
 .eyebrow {
   color: var(--ink);

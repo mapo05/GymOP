@@ -145,6 +145,31 @@ Sign in as Gym A's manager and upload this one weekday week. Hours: early mornin
 | T4 | Performance targets (how fast pages load) are not set, so no speed tests are included. Tell me if you want some. |
 | T5 | Browser and phone-size testing is limited to one current desktop browser until you say otherwise. |
 
+## 5. Shared-Supabase implementation amendment
+
+The older test cases above describe the original shared-password requirements.
+For the implemented model, use separate individual Supabase Auth test
+accounts, provisioned as Gym A admin, Gym A member, and Gym B admin. Verify:
+
+- Unauthenticated requests are refused and do not call storage operations.
+- Gym A cannot read or write Gym B by changing a submitted gym ID; denial
+  matches the non-existent-gym response.
+- Members can read their own gym's uploads, analytics, activity, settings, and
+  floor plan, but cannot upload or mutate settings/placements/floor plans.
+- Admin upload, week replacement, settings/activity changes, and floor-plan
+  access remain scoped to their assigned gym.
+- Authenticated users cannot insert, update, or delete membership rows; a
+  trusted operator can provision an existing user/gym/role.
+- RLS protects uploads/settings and the private Storage bucket independently
+  of route authorization.
+
+`tests/api-auth.test.ts` and `tests/authz.test.ts` cover the route boundary and
+role behavior in the automated suite. `supabase/tests/gym_membership_rls.test.sql`
+contains database policy checks but requires a Supabase-compatible test
+database. Run a separate live-project acceptance walkthrough before release.
+Application tests do not certify hosted Auth configuration, RLS, Storage
+policies, throttling, password policy, or session-expiry behavior.
+
 
 ## GymOP prototype regression checks (current implementation)
 
